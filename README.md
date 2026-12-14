@@ -7,7 +7,7 @@
 ## 🏗 Architecture Overview
 
 - **`audio/`**:
-  - `SynthCore`: Pure Kotlin offline DSP engine handling 16-voice synthesis, attack/release envelopes, 5 ms voice-stealing fade-outs, sample-accurate beat clock, and `tanh` soft limiting (peak ceiling ≤ 0.78).
+  - `SynthCore`: Pure Kotlin offline DSP engine handling 16-voice synthesis, attack/release envelopes, 8 ms voice-stealing fade-outs, sample-accurate beat clock, and `tanh` soft limiting (peak ceiling ≤ 0.78).
   - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
   - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
 - **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech (pitch = 1.15f, speechRate = 0.88f), speech audio ducking, and visual word pill fallbacks when TTS is missing.
@@ -15,6 +15,7 @@
 - **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`).
 - **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences) and `GameViewModel` managing state survival across configuration changes and process death.
 - **`ui/`**: `GameCanvasScreen`, `WorldRenderers`, `ParentSettingsSheet`, `ParentGateConfirmationDialog`, and `WindDownScreen` using adaptive Compose vector graphics.
+- **`:baselineprofile`**: Macrobenchmark module generating Baseline Profiles for fast app startup and smooth 60 fps play.
 
 ---
 
@@ -39,6 +40,9 @@
 # Run Lint checks
 ./gradlew lintDebug
 
+# Generate Baseline Profile (requires connected device/emulator)
+./gradlew :app:generateBaselineProfile
+
 # Run Compose UI Tests on connected emulator/device
 ./gradlew connectedDebugAndroidTest
 ```
@@ -52,7 +56,7 @@
    - Verify that triggering up to 16 notes simultaneously never distorts or clips (soft limiter keeps peak <= 0.78).
 
 2. **10-Finger Mash Test with Zero Clicks**:
-   - Mash the screen with 10 fingers continuously. Verify smooth voice stealing with 5 ms fade-outs and no pop/click transients.
+   - Mash the screen with 10 fingers continuously. Verify smooth voice stealing with 8 ms fade-outs and no pop/click transients.
 
 3. **Resting Palm on Lock Pill (Must NOT Open)**:
    - Rest an open palm or multiple fingers flat on the top-right lock pill. Verify that multi-touch or movement > 12 dp cancels the gate hold and does NOT open parent controls.
