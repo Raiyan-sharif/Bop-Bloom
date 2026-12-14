@@ -18,7 +18,7 @@ import kotlin.math.tanh
  * 2. Zero lock primitives (no synchronized / Mutex).
  * 3. SPSC lock-free note queue.
  * 4. Sample-accurate beat clock.
- * 5. Attack & release envelopes + 5 ms voice stealing fade-out with pending note queues.
+ * 5. Attack & release envelopes + 12 ms voice stealing fade-out with pending note queues.
  * 6. Hard peak ceiling strictly <= 0.78 full scale.
  */
 class SynthCore(val sampleRate: Int = 48000) {
@@ -40,7 +40,7 @@ class SynthCore(val sampleRate: Int = 48000) {
         const val MAX_VOICES = 16
         private const val TWO_PI = (2.0 * PI).toFloat()
         const val MAX_PEAK_CEILING = 0.78f
-        private const val STEAL_FADE_SECONDS = 0.008f // 8 ms smooth fade out on stolen voice
+        private const val STEAL_FADE_SECONDS = 0.012f // 12 ms smooth fade out on stolen voice
     }
 
     class Voice {
@@ -132,6 +132,16 @@ class SynthCore(val sampleRate: Int = 48000) {
     }
 
     /**
+     * Clear all pending note events from queue (used on audio focus regain to prevent burst).
+     */
+    fun clearQueue() {
+        val dummy = SPSCEventRingBuffer.NoteEvent()
+        while (eventRingBuffer.poll(dummy)) {
+            // Drain queue
+        }
+    }
+
+    /**
      * Offline render method. Fills [mixBuffer] with [chunkFrames] of audio.
      */
     fun render(mixBuffer: FloatArray, chunkFrames: Int) {
@@ -185,7 +195,7 @@ class SynthCore(val sampleRate: Int = 48000) {
             }
 
             // Apply master gain and tanh soft limiter capped strictly at MAX_PEAK_CEILING (0.78f)
-            val raw = frameSum * totalGain * 1.35f
+            val raw = frameSum * totalGain * 1.15f
             val safeRaw = if (raw.isNaN() || raw.isInfinite()) 0f else raw
             val limited = tanh(safeRaw) * MAX_PEAK_CEILING
 
@@ -228,7 +238,7 @@ class SynthCore(val sampleRate: Int = 48000) {
         val remainingSec = v.durationSeconds - v.ageSeconds
         val releaseRamp = if (remainingSec < 0.03f) (remainingSec / 0.03f).coerceIn(0f, 1f) else 1f
 
-        // Steal fade envelope (smooth cosine fade-out over 8 ms)
+        // Steal fade envelope (smooth cosine fade-out over 12 ms)
         val stealProgress = (v.stealFadeTime / STEAL_FADE_SECONDS).coerceIn(0f, 1f)
         val stealFade = if (v.stealing) (0.5f * (1f + cos(stealProgress * PI.toFloat()))) else 1f
 

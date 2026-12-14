@@ -18,10 +18,10 @@ class SynthCoreTest {
         val chunkFrames = 256
         val mixBuffer = FloatArray(chunkFrames)
 
-        // 1. Fill all 16 voices
+        // 1. Fill all 16 voices at standard play volume 0.25f
         repeat(16) { i ->
             val freq = SynthCore.PENTATONIC_FREQS[i % SynthCore.PENTATONIC_FREQS.size]
-            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.35f, durationSeconds = 1.0f))
+            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.25f, durationSeconds = 1.0f))
         }
 
         // Render 10 chunks to establish steady state
@@ -32,17 +32,17 @@ class SynthCoreTest {
         // 2. Offer 4 extra notes (forcing voice stealing on 4 active voices)
         repeat(4) { i ->
             val freq = SynthCore.PENTATONIC_FREQS[i % SynthCore.PENTATONIC_FREQS.size]
-            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.35f, durationSeconds = 1.0f))
+            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.25f, durationSeconds = 1.0f))
         }
 
-        // Render through the steal transition
+        // Render through the steal transition and verify single-step jump <= 0.10f
         repeat(50) {
             synth.render(mixBuffer, chunkFrames)
             for (j in 1 until chunkFrames) {
                 val stepJump = abs(mixBuffer[j] - mixBuffer[j - 1])
                 assertTrue(
-                    "Sample-to-sample step jump $stepJump must be smooth during voice steals",
-                    stepJump <= 0.25f
+                    "Sample-to-sample step jump $stepJump must be <= 0.10 during voice steals",
+                    stepJump <= 0.10f
                 )
             }
         }

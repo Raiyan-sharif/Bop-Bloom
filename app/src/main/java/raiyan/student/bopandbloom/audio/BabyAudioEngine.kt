@@ -69,7 +69,7 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                // Lower route gain when headphones/Bluetooth unplugged without overwriting masterVolume
+                // Lower route gain ONLY on ACTION_AUDIO_BECOMING_NOISY when headphones/Bluetooth unplugs
                 synthCore.routeGain = 0.5f
             }
         }
@@ -84,7 +84,7 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                synthCore.routeGain = 0.5f
+                // Route gain halving is handled exclusively by ACTION_AUDIO_BECOMING_NOISY
             }
         }
     } else null
@@ -218,6 +218,8 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
                 synthCore.focusGain = 0.35f
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                // Clear any notes queued in the ring buffer while audio focus was lost/paused
+                synthCore.clearQueue()
                 synthCore.focusGain = 1.0f
                 if (isRunning && audioTrack != null && audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
                     try {
