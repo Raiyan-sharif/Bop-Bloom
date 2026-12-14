@@ -4,12 +4,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -58,6 +61,28 @@ class GameUiTest {
     }
 
     @Test
+    fun verifyGameCanvasSetsSimulationDensityToDeviceDensity() {
+        val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
+        var deviceDensity = 0f
+
+        composeTestRule.setContent {
+            deviceDensity = LocalDensity.current.density
+            BopAndBloomTheme {
+                GameCanvasScreen(
+                    simulation = sim,
+                    currentWorld = WorldType.ANIMAL_CHOIR,
+                    currentAgeMode = AgeMode.TODDLER_12_24M,
+                    isParentSettingsOpen = false,
+                    onOpenParentSettings = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        assertEquals(deviceDensity, sim.density, 0.01f)
+    }
+
+    @Test
     fun verifyWindDownScreenAppearsWhenSessionCompleted() {
         var restartClicked = false
         var settingsClicked = false
@@ -85,7 +110,6 @@ class GameUiTest {
     @Test
     fun verifyGameCanvasSwitchesToWindDownWhenSessionCompletes() {
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
-        var openedSettings = false
 
         composeTestRule.setContent {
             BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
@@ -94,23 +118,20 @@ class GameUiTest {
                     currentWorld = WorldType.ANIMAL_CHOIR,
                     currentAgeMode = AgeMode.TODDLER_12_24M,
                     isParentSettingsOpen = false,
-                    onOpenParentSettings = { openedSettings = true }
+                    onOpenParentSettings = {}
                 )
             }
         }
 
-        // Set session phase to COMPLETED
         sim.sessionPhase = SessionPhase.COMPLETED
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("All Done Playing!").assertIsDisplayed()
-        assertFalse(openedSettings)
     }
 
     @Test
     fun verifyParentGateHold3SecondsOpensConfirmationDialog() {
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
-        var openedSettings = false
 
         composeTestRule.setContent {
             BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
@@ -119,31 +140,33 @@ class GameUiTest {
                     currentWorld = WorldType.ANIMAL_CHOIR,
                     currentAgeMode = AgeMode.TODDLER_12_24M,
                     isParentSettingsOpen = false,
-                    onOpenParentSettings = { openedSettings = true }
+                    onOpenParentSettings = {}
                 )
             }
         }
 
-        // Perform continuous 3.1 second single hold on parent lock pill
+        composeTestRule.mainClock.autoAdvance = false
+
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
                 down(center)
-                advanceEventTime(3100)
+            }
+
+        composeTestRule.mainClock.advanceTimeBy(3100)
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
+            .performTouchInput {
                 up()
             }
 
-        composeTestRule.waitForIdle()
-
-        // Adult confirmation dialog must appear
+        composeTestRule.mainClock.advanceTimeBy(100)
         composeTestRule.onNodeWithText("Adult Confirmation").assertIsDisplayed()
         composeTestRule.onNodeWithText("Tap the numbers in order (1, 2, 3) to open Parent Controls.").assertIsDisplayed()
-        assertFalse(openedSettings)
     }
 
     @Test
     fun verifyParentGateReleaseAt2900msResetsWithoutOpeningDialog() {
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
-        var openedSettings = false
 
         composeTestRule.setContent {
             BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
@@ -152,29 +175,32 @@ class GameUiTest {
                     currentWorld = WorldType.ANIMAL_CHOIR,
                     currentAgeMode = AgeMode.TODDLER_12_24M,
                     isParentSettingsOpen = false,
-                    onOpenParentSettings = { openedSettings = true }
+                    onOpenParentSettings = {}
                 )
             }
         }
 
-        // Release at 2.9 seconds (before 3.0s completion)
+        composeTestRule.mainClock.autoAdvance = false
+
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
                 down(center)
-                advanceEventTime(2900)
+            }
+
+        composeTestRule.mainClock.advanceTimeBy(2900)
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
+            .performTouchInput {
                 up()
             }
 
-        composeTestRule.waitForIdle()
-
-        // Confirmation dialog must NOT appear and settings must not open
-        assertFalse(openedSettings)
+        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.onNodeWithText("Adult Confirmation").assertDoesNotExist()
     }
 
     @Test
     fun verifyParentGateDrag20dpFailsAndResetsHold() {
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
-        var openedSettings = false
 
         composeTestRule.setContent {
             BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
@@ -183,23 +209,86 @@ class GameUiTest {
                     currentWorld = WorldType.ANIMAL_CHOIR,
                     currentAgeMode = AgeMode.TODDLER_12_24M,
                     isParentSettingsOpen = false,
-                    onOpenParentSettings = { openedSettings = true }
+                    onOpenParentSettings = {}
                 )
             }
         }
 
-        // Drag > 20 dp during hold
+        composeTestRule.mainClock.autoAdvance = false
+
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
                 down(center)
-                advanceEventTime(1000)
-                moveBy(androidx.compose.ui.geometry.Offset(50f, 50f))
-                advanceEventTime(2100)
+                moveBy(Offset(60f, 60f))
+            }
+
+        composeTestRule.mainClock.advanceTimeBy(3100)
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
+            .performTouchInput {
                 up()
             }
 
+        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.onNodeWithText("Adult Confirmation").assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyParentGateTwoPointerHoldFailsAndResetsHold() {
+        val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
+
+        composeTestRule.setContent {
+            BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
+                GameCanvasScreen(
+                    simulation = sim,
+                    currentWorld = WorldType.ANIMAL_CHOIR,
+                    currentAgeMode = AgeMode.TODDLER_12_24M,
+                    isParentSettingsOpen = false,
+                    onOpenParentSettings = {}
+                )
+            }
+        }
+
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
+            .performTouchInput {
+                down(0, center)
+                down(1, center + Offset(10f, 10f))
+            }
+
+        composeTestRule.mainClock.advanceTimeBy(3100)
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
+            .performTouchInput {
+                up(0)
+                up(1)
+            }
+
+        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.onNodeWithText("Adult Confirmation").assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyBackGestureConsumedDuringPlay() {
+        val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
+
+        composeTestRule.setContent {
+            BopAndBloomTheme(ageMode = AgeMode.TODDLER_12_24M) {
+                GameCanvasScreen(
+                    simulation = sim,
+                    currentWorld = WorldType.ANIMAL_CHOIR,
+                    currentAgeMode = AgeMode.TODDLER_12_24M,
+                    isParentSettingsOpen = false,
+                    onOpenParentSettings = {}
+                )
+            }
+        }
+
+        Espresso.pressBackUnconditionally()
         composeTestRule.waitForIdle()
-        assertFalse("Drag > 20dp must reset gate hold and fail to open", openedSettings)
+
+        composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings").assertIsDisplayed()
     }
 
     @Test
@@ -218,7 +307,6 @@ class GameUiTest {
 
         composeTestRule.onNodeWithText("Adult Confirmation").assertIsDisplayed()
 
-        // Tap 1, then 2, then 3 in order
         composeTestRule.onNodeWithText("1").performClick()
         assertFalse(confirmed)
 
