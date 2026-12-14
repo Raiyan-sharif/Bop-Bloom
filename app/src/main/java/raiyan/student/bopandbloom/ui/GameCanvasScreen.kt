@@ -58,6 +58,9 @@ fun GameCanvasScreen(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
 
+    // Synchronize current device screen density with simulation engine
+    simulation.density = density.density
+
     var frameTick by remember { mutableLongStateOf(0L) }
     var isHoldingGate by remember { mutableStateOf(false) }
     var gateProgress by remember { mutableFloatStateOf(0f) }
@@ -151,6 +154,7 @@ fun GameCanvasScreen(
         ) {
             @Suppress("UNUSED_VARIABLE")
             val tick = frameTick
+            simulation.density = density.density
             simulation.canvasWidth = size.width
             simulation.canvasHeight = size.height
             renderGameWorld(simulation)

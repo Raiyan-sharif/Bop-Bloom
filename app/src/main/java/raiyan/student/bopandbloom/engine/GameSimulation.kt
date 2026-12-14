@@ -83,7 +83,7 @@ class GameSimulation(
             id = idx,
             normX = 0.12f + col * 0.125f + ((idx * 37) % 10 - 5) * 0.005f,
             normY = 0.24f + row * 0.34f + ((idx * 53) % 10 - 5) * 0.008f,
-            radius = if (idx % 3 == 0) 24f else 18f,
+            baseRadiusDp = if (idx % 3 == 0) 24f else 18f,
             twinklePhase = idx * 0.9f
         )
     }

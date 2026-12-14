@@ -23,6 +23,7 @@ import kotlin.math.sin
 
 fun DrawScope.renderGameWorld(sim: GameSimulation) {
     val isHighContrast = sim.ageMode == AgeMode.INFANT_6_12M
+    val d = sim.density
 
     when (sim.worldType) {
         WorldType.ANIMAL_CHOIR -> drawAnimalChoirWorld(sim, isHighContrast)
@@ -34,13 +35,13 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
     // Universal touch ripples & celebratory particles across all worlds
     for (ripple in sim.ripplePool) {
         if (!ripple.active) continue
-        val radius = 24f + ripple.progress * 145f
+        val radius = (24f + ripple.progress * 145f) * d
         val alpha = (1f - ripple.progress).coerceIn(0f, 1f)
         drawCircle(
             color = ripple.color.copy(alpha = alpha * 0.7f),
             radius = radius,
             center = Offset(ripple.x, ripple.y),
-            style = Stroke(width = if (isHighContrast) 10f else 6f)
+            style = Stroke(width = if (isHighContrast) 10f * d else 6f * d)
         )
     }
 
@@ -67,6 +68,7 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
 private fun DrawScope.drawAnimalChoirWorld(sim: GameSimulation, isHC: Boolean) {
     val w = size.width
     val h = size.height
+    val d = sim.density
 
     // Sky & Meadow
     if (isHC) {
@@ -103,12 +105,12 @@ private fun DrawScope.drawAnimalChoirWorld(sim: GameSimulation, isHC: Boolean) {
                 color = primary.copy(alpha = 0.45f),
                 radius = baseRadius * haloScale,
                 center = Offset(cx, cy),
-                style = Stroke(width = if (isHC) 12f else 8f)
+                style = Stroke(width = if (isHC) 12f * d else 8f * d)
             )
         }
 
         scale(scale = animal.scale, pivot = Offset(cx, cy)) {
-            drawAnimalCharacter(animal.species, Offset(cx, cy), baseRadius, primary, isHC)
+            drawAnimalCharacter(animal.species, Offset(cx, cy), baseRadius, primary, isHC, d)
         }
     }
 }
@@ -118,10 +120,11 @@ private fun DrawScope.drawAnimalCharacter(
     center: Offset,
     r: Float,
     bodyColor: Color,
-    isHC: Boolean
+    isHC: Boolean,
+    density: Float
 ) {
     val outlineColor = if (isHC) Color.Black else Color(0xFF3D405B)
-    val strokeW = if (isHC) 7f else 4f
+    val strokeW = if (isHC) 7f * density else 4f * density
 
     // Ears / Horns behind head
     when (species) {
@@ -201,6 +204,7 @@ private fun DrawScope.drawAnimalCharacter(
 private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
     val w = size.width
     val h = size.height
+    val d = sim.density
 
     if (isHC) {
         drawRect(Color(0xFF090D16))
@@ -212,22 +216,22 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
         drawRect(Color(0xFFB7E4C7), Offset(0f, h * 0.84f), Size(w, h * 0.16f))
     }
 
-    // Soft clouds along top
+    // Soft clouds along top (density-scaled)
     val cloudColor = if (isHC) Color.White else Color.White.copy(alpha = 0.92f)
     for (i in 0..3) {
-        val drift = sin(sim.elapsedTime * 0.6f + i) * 24f
+        val drift = sin(sim.elapsedTime * 0.6f + i) * 24f * d
         val cx = w * (0.16f + i * 0.23f) + drift
         val cy = h * 0.12f
-        drawCircle(cloudColor, 54f, Offset(cx - 42f, cy + 8f))
-        drawCircle(cloudColor, 68f, Offset(cx, cy))
-        drawCircle(cloudColor, 52f, Offset(cx + 44f, cy + 10f))
+        drawCircle(cloudColor, 54f * d, Offset(cx - 42f * d, cy + 8f * d))
+        drawCircle(cloudColor, 68f * d, Offset(cx, cy))
+        drawCircle(cloudColor, 52f * d, Offset(cx + 44f * d, cy + 10f * d))
     }
 
     // Falling raindrops
     for (drop in sim.raindrops) {
         if (!drop.active) continue
         val c = if (isHC) drop.colorType.highContrast else drop.colorType.pastel
-        val swayX = drop.x + sin(drop.wobblePhase) * 8f
+        val swayX = drop.x + sin(drop.wobblePhase) * 8f * d
         val r = drop.radius
         val dropPath = Path().apply {
             moveTo(swayX, drop.y - r * 1.35f)
@@ -245,7 +249,7 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
         }
         drawPath(dropPath, c)
         if (isHC) {
-            drawPath(dropPath, Color.White, style = Stroke(width = 5f))
+            drawPath(dropPath, Color.White, style = Stroke(width = 5f * d))
         }
     }
 
@@ -255,16 +259,16 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
         if (!flower.active) continue
         val c = if (isHC) flower.colorType.highContrast else flower.colorType.pastel
         val p = flower.bloomProgress
-        val stemTopY = groundY - 68f * p
-        val sway = sin(flower.swayPhase) * 6f
+        val stemTopY = groundY - 68f * p * d
+        val sway = sin(flower.swayPhase) * 6f * d
         drawLine(
             color = if (isHC) Color(0xFF00E676) else Color(0xFF52B788),
             start = Offset(flower.x, groundY),
             end = Offset(flower.x + sway, stemTopY),
-            strokeWidth = 8f,
+            strokeWidth = 8f * d,
             cap = StrokeCap.Round
         )
-        val petalR = 18f * p
+        val petalR = 18f * p * d
         for (k in 0 until 5) {
             val ang = (k * 72f) * (PI.toFloat() / 180f)
             val px = flower.x + sway + cos(ang) * petalR * 1.1f
@@ -278,6 +282,7 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
 private fun DrawScope.drawPeekABooWorld(sim: GameSimulation, isHC: Boolean) {
     val w = size.width
     val h = size.height
+    val d = sim.density
 
     if (isHC) {
         drawRect(Color(0xFF0D1117))
@@ -302,8 +307,8 @@ private fun DrawScope.drawPeekABooWorld(sim: GameSimulation, isHC: Boolean) {
             val popOffsetY = -boxSize * 0.65f * spot.openAmount
             val critterColor = if (isHC) Color.White else Color(0xFFFFE5D9)
             drawCircle(critterColor, boxSize * 0.34f, Offset(cx, cy + popOffsetY))
-            drawCircle(Color(0xFF1D1E2C), 8f, Offset(cx - 18f, cy + popOffsetY - 6f))
-            drawCircle(Color(0xFF1D1E2C), 8f, Offset(cx + 18f, cy + popOffsetY - 6f))
+            drawCircle(Color(0xFF1D1E2C), 8f * d, Offset(cx - 18f * d, cy + popOffsetY - 6f * d))
+            drawCircle(Color(0xFF1D1E2C), 8f * d, Offset(cx + 18f * d, cy + popOffsetY - 6f * d))
         }
 
         // Hiding spot foreground
@@ -313,14 +318,14 @@ private fun DrawScope.drawPeekABooWorld(sim: GameSimulation, isHC: Boolean) {
                 color = accent,
                 topLeft = Offset(cx - boxSize * 0.5f, cy - boxSize * 0.45f),
                 size = Size(boxSize, boxSize * 0.9f),
-                cornerRadius = CornerRadius(32f, 32f)
+                cornerRadius = CornerRadius(32f * d, 32f * d)
             )
             drawRoundRect(
                 color = if (isHC) Color.White else Color(0xFF3D405B),
                 topLeft = Offset(cx - boxSize * 0.5f, cy - boxSize * 0.45f),
                 size = Size(boxSize, boxSize * 0.9f),
-                cornerRadius = CornerRadius(32f, 32f),
-                style = Stroke(width = if (isHC) 7f else 4f)
+                cornerRadius = CornerRadius(32f * d, 32f * d),
+                style = Stroke(width = if (isHC) 7f * d else 4f * d)
             )
         }
     }
@@ -329,6 +334,7 @@ private fun DrawScope.drawPeekABooWorld(sim: GameSimulation, isHC: Boolean) {
 private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
     val w = size.width
     val h = size.height
+    val d = sim.density
 
     drawRect(
         brush = Brush.verticalGradient(
@@ -339,11 +345,11 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
 
     // Sleepy crescent moon in top-left
     val moonCenter = Offset(w * 0.13f, h * 0.18f)
-    drawCircle(Color(0xFFFFF3B0), 56f, moonCenter)
+    drawCircle(Color(0xFFFFF3B0), 56f * d, moonCenter)
     drawCircle(
         if (isHC) Color(0xFF02040A) else Color(0xFF1F203E),
-        46f,
-        Offset(moonCenter.x + 22f, moonCenter.y - 12f)
+        46f * d,
+        Offset(moonCenter.x + 22f * d, moonCenter.y - 12f * d)
     )
 
     // Glowing constellation lines
@@ -355,7 +361,7 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
             color = Color(0xFFFFE066).copy(alpha = edge.alpha.coerceIn(0f, 1f) * 0.85f),
             start = Offset(a.normX * w, a.normY * h),
             end = Offset(b.normX * w, b.normY * h),
-            strokeWidth = if (isHC) 8f else 5f,
+            strokeWidth = if (isHC) 8f * d else 5f * d,
             cap = StrokeCap.Round
         )
     }
@@ -365,7 +371,8 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
         val sx = star.normX * w
         val sy = star.normY * h
         val pulse = 0.85f + 0.15f * sin(star.twinklePhase)
-        val glowR = star.radius * (1.2f + star.litAmount * 1.4f) * pulse
+        val baseRadiusPx = star.getRadiusPx(d)
+        val glowR = baseRadiusPx * (1.2f + star.litAmount * 1.4f) * pulse
         drawCircle(
             color = Color(0xFFFFD166).copy(alpha = 0.25f + star.litAmount * 0.45f),
             radius = glowR,
@@ -373,13 +380,14 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
         )
         drawCircle(
             color = if (star.litAmount > 0.5f) Color(0xFFFFEA00) else Color(0xFFFFF8E7),
-            radius = star.radius * pulse,
+            radius = baseRadiusPx * pulse,
             center = Offset(sx, sy)
         )
     }
 }
 
 private fun DrawScope.drawWordPill(word: String, alpha: Float, isHC: Boolean) {
+    val d = if (size.width > 0) size.width / 1920f else 1f
     val pillW = (word.length * 34f + 120f).coerceIn(240f, size.width * 0.75f)
     val pillH = 92f
     val left = (size.width - pillW) * 0.5f

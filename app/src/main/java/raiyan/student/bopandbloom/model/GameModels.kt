@@ -170,10 +170,12 @@ class StarNode(
     val id: Int,
     val normX: Float,
     val normY: Float,
-    val radius: Float,
+    val baseRadiusDp: Float,
     var twinklePhase: Float,
     var litAmount: Float = 0.25f
-)
+) {
+    fun getRadiusPx(density: Float): Float = baseRadiusDp * density
+}
 
 class ConstellationEdge(
     var fromId: Int,
