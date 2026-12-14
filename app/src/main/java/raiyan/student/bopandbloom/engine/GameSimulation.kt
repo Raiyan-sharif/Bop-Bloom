@@ -45,6 +45,7 @@ class GameSimulation(
 
     var canvasWidth: Float = 1920f
     var canvasHeight: Float = 1080f
+    var density: Float = 1.0f
 
     var activeBannerWord: String by mutableStateOf("")
     var bannerAlpha: Float by mutableFloatStateOf(0f)
@@ -123,6 +124,30 @@ class GameSimulation(
         sessionPhase = SessionPhase.PLAYING
     }
 
+    fun getAnimalHitRadiusPx(): Float {
+        val baseRadius = minOf(canvasWidth, canvasHeight) * (if (ageMode == AgeMode.INFANT_6_12M) 0.22f else 0.16f)
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseRadius, minInfantTargetRadiusPx) else baseRadius
+    }
+
+    fun getRaindropHitMarginPx(): Float {
+        val baseMargin = if (ageMode == AgeMode.INFANT_6_12M) 48f * density else 32f * density
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseMargin, minInfantTargetRadiusPx) else baseMargin
+    }
+
+    fun getHidingSpotHitRadiusPx(): Float {
+        val baseRadius = minOf(canvasWidth, canvasHeight) * 0.18f
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseRadius, minInfantTargetRadiusPx) else baseRadius
+    }
+
+    fun getStarHitRadiusPx(): Float {
+        val baseRadius = minOf(canvasWidth, canvasHeight) * 0.12f
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseRadius, minInfantTargetRadiusPx) else baseRadius
+    }
+
     fun update(dt: Float) {
         val clampedDt = dt.coerceIn(0.001f, 0.05f)
         elapsedTime += clampedDt
@@ -147,24 +172,31 @@ class GameSimulation(
 
         if (sessionPhase == SessionPhase.COMPLETED) return
 
-        // 2. UI-Thread Beat Clock Processing (Sole Producer for Note Events)
+        // 2. UI-Thread Multi-Step Beat Clock Processing (Handles every step since last frame with wrap-around)
         val currentStep = notePlayer.getBeatStep()
-        if (currentStep != lastProcessedBeatStep) {
+        if (lastProcessedBeatStep == -1) {
             lastProcessedBeatStep = currentStep
-            if (worldType == WorldType.ANIMAL_CHOIR) {
-                for (animal in animals) {
-                    if (animal.isLooping && currentStep in animal.species.loopSteps) {
-                        notePlayer.playFrequency(
-                            freqHz = animal.species.baseFreq,
-                            timbre = animal.species.timbre,
-                            volume = 0.26f,
-                            durationSeconds = 0.36f
-                        )
-                        animal.beatPulse = 1f
-                        animal.scaleVelocity = 3.2f
+        } else if (currentStep != lastProcessedBeatStep) {
+            var stepToProcess = (lastProcessedBeatStep + 1) % 16
+            while (true) {
+                if (worldType == WorldType.ANIMAL_CHOIR) {
+                    for (animal in animals) {
+                        if (animal.isLooping && stepToProcess in animal.species.loopSteps) {
+                            notePlayer.playFrequency(
+                                freqHz = animal.species.baseFreq,
+                                timbre = animal.species.timbre,
+                                volume = 0.26f,
+                                durationSeconds = 0.36f
+                            )
+                            animal.beatPulse = 1f
+                            animal.scaleVelocity = 3.2f
+                        }
                     }
                 }
+                if (stepToProcess == currentStep) break
+                stepToProcess = (stepToProcess + 1) % 16
             }
+            lastProcessedBeatStep = currentStep
         }
 
         // 3. Auto-Rotate World Timer Step
@@ -236,10 +268,11 @@ class GameSimulation(
 
             for (d in raindrops) {
                 if (!d.active) {
+                    val dropRadiusPx = if (ageMode == AgeMode.INFANT_6_12M) 52f * density else 42f * density
                     d.reset(
                         px = Random.nextFloat() * (canvasWidth - margin * 2f) + margin,
                         py = canvasHeight * 0.16f,
-                        rad = if (ageMode == AgeMode.INFANT_6_12M) 52f else 42f,
+                        rad = dropRadiusPx,
                         spdY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.14f else 0.19f),
                         col = colorType,
                         wobble = Random.nextFloat() * 6.28f
@@ -394,8 +427,7 @@ class GameSimulation(
     }
 
     private fun handleAnimalTouch(pos: Offset, normX: Float) {
-        val hitRadius = minOf(canvasWidth, canvasHeight) *
-            (if (ageMode == AgeMode.INFANT_6_12M) 0.22f else 0.16f)
+        val hitRadius = getAnimalHitRadiusPx()
 
         var hitAnimal: AnimalActor? = null
         for (animal in animals) {
@@ -436,9 +468,9 @@ class GameSimulation(
 
     private fun handleRainTouch(pos: Offset, normX: Float, isDrag: Boolean) {
         var poppedDrop: Raindrop? = null
+        val extraMargin = getRaindropHitMarginPx()
         for (drop in raindrops) {
             if (!drop.active) continue
-            val extraMargin = if (ageMode == AgeMode.INFANT_6_12M) 48f else 32f
             if (hypot(pos.x - drop.x, pos.y - drop.y) <= drop.radius + extraMargin) {
                 poppedDrop = drop
                 drop.active = false
@@ -479,7 +511,7 @@ class GameSimulation(
     }
 
     private fun handlePeekABooTouch(pos: Offset, normX: Float) {
-        val hitRadius = minOf(canvasWidth, canvasHeight) * 0.18f
+        val hitRadius = getHidingSpotHitRadiusPx()
         var touchedSpot: HidingSpot? = null
 
         for (spot in hidingSpots) {
@@ -533,7 +565,7 @@ class GameSimulation(
             )
         }
 
-        val starHitRadius = minOf(canvasWidth, canvasHeight) * 0.12f
+        val starHitRadius = getStarHitRadiusPx()
         for (star in stars) {
             val sx = star.normX * canvasWidth
             val sy = star.normY * canvasHeight
@@ -596,7 +628,7 @@ class GameSimulation(
                     velX = cos(angle) * mag,
                     velY = sin(angle) * mag - 40f,
                     col = color,
-                    rad = if (ageMode == AgeMode.INFANT_6_12M) 12f else 9f
+                    rad = if (ageMode == AgeMode.INFANT_6_12M) 12f * density else 9f * density
                 )
                 spawned++
                 if (spawned >= count) break

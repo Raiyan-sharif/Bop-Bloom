@@ -11,6 +11,47 @@ import kotlin.math.abs
 class SynthCoreTest {
 
     @Test
+    fun testVoiceStealingNoDroppedNotesAndNoClickJumps() {
+        val synth = SynthCore(sampleRate = 48000)
+        synth.masterVolume = 0.8f
+
+        val chunkFrames = 256
+        val mixBuffer = FloatArray(chunkFrames)
+
+        // 1. Fill all 16 voices
+        repeat(16) { i ->
+            val freq = SynthCore.PENTATONIC_FREQS[i % SynthCore.PENTATONIC_FREQS.size]
+            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.35f, durationSeconds = 1.0f))
+        }
+
+        // Render 10 chunks to establish steady state
+        repeat(10) { synth.render(mixBuffer, chunkFrames) }
+        val startedBeforeSteal = synth.startedNotesCounter.get()
+        assertEquals(16, startedBeforeSteal)
+
+        // 2. Offer 4 extra notes (forcing voice stealing on 4 active voices)
+        repeat(4) { i ->
+            val freq = SynthCore.PENTATONIC_FREQS[i % SynthCore.PENTATONIC_FREQS.size]
+            assertTrue(synth.offerNote(freq, SynthTimbre.MARIMBA, volume = 0.35f, durationSeconds = 1.0f))
+        }
+
+        // Render through the steal transition
+        repeat(50) {
+            synth.render(mixBuffer, chunkFrames)
+            for (j in 1 until chunkFrames) {
+                val stepJump = abs(mixBuffer[j] - mixBuffer[j - 1])
+                assertTrue(
+                    "Sample-to-sample step jump $stepJump must be smooth during voice steals",
+                    stepJump <= 0.25f
+                )
+            }
+        }
+
+        // All 20 notes must have started (zero dropped notes)
+        assertEquals("All 20 notes offered must start without dropping", 20, synth.startedNotesCounter.get())
+    }
+
+    @Test
     fun testMaxVoicesPeakLimiterBoundAndNoNanOrInf() {
         val synth = SynthCore(sampleRate = 48000)
         synth.masterVolume = 1.0f
@@ -21,7 +62,6 @@ class SynthCoreTest {
         val totalChunks = ((totalSecondsToTest * 48000) / chunkFrames).toInt()
 
         for (timbre in SynthTimbre.entries) {
-            // Trigger 16 voices simultaneously at full volume
             repeat(16) { i ->
                 val freq = SynthCore.PENTATONIC_FREQS[i % SynthCore.PENTATONIC_FREQS.size]
                 synth.offerNote(freq, timbre, volume = 0.65f, durationSeconds = 1.5f)
@@ -48,14 +88,11 @@ class SynthCoreTest {
         synth.masterVolume = 0.8f
         val chunk = FloatArray(256)
 
-        // Trigger note
         synth.offerNote(440f, SynthTimbre.MARIMBA, 0.5f, 0.5f)
         synth.render(chunk, 256)
 
-        // First sample must start smooth near 0 (attack ramp starting at sample 0)
         assertTrue("First sample must be near zero to avoid attack click", abs(chunk[0]) < 0.05f)
 
-        // Verify no sample-to-sample delta exceeds 0.25f (no pop/step discontinuity)
         for (i in 1 until 256) {
             val delta = abs(chunk[i] - chunk[i - 1])
             assertTrue("Sample delta $delta must be small to prevent click transient", delta < 0.25f)
@@ -71,18 +108,14 @@ class SynthCoreTest {
         val chunk = FloatArray(100)
         val initialStep = synth.beatStepCounter.get()
 
-        // Render 59 chunks = 5900 samples (before 6000 threshold)
         repeat(59) {
             synth.render(chunk, 100)
         }
 
-        // Beat step should not have advanced before 6000 samples
         assertEquals(initialStep, synth.beatStepCounter.get())
 
-        // Render 1 more chunk of 100 frames (total 6000 samples)
         synth.render(chunk, 100)
 
-        // Beat step counter must have incremented by exactly 1 at exact sample 6000 boundary
         assertEquals((initialStep + 1) % 16, synth.beatStepCounter.get())
     }
 }

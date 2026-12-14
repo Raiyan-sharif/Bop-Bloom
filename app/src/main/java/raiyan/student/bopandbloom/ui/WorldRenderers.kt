@@ -89,7 +89,7 @@ private fun DrawScope.drawAnimalChoirWorld(sim: GameSimulation, isHC: Boolean) {
         )
     }
 
-    val baseRadius = minOf(w, h) * (if (isHC) 0.125f else 0.105f)
+    val baseRadius = sim.getAnimalHitRadiusPx() * 0.75f
 
     for (animal in sim.animals) {
         val cx = animal.normX * w
@@ -225,6 +225,7 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
 
     // Falling raindrops
     for (drop in sim.raindrops) {
+        if (!drop.active) continue
         val c = if (isHC) drop.colorType.highContrast else drop.colorType.pastel
         val swayX = drop.x + sin(drop.wobblePhase) * 8f
         val r = drop.radius
@@ -251,6 +252,7 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
     // Sprouted flowers on the meadow
     val groundY = h * 0.85f
     for (flower in sim.flowers) {
+        if (!flower.active) continue
         val c = if (isHC) flower.colorType.highContrast else flower.colorType.pastel
         val p = flower.bloomProgress
         val stemTopY = groundY - 68f * p
@@ -287,12 +289,13 @@ private fun DrawScope.drawPeekABooWorld(sim: GameSimulation, isHC: Boolean) {
         drawRect(Color(0xFFA8DADC), Offset(0f, h * 0.68f), Size(w, h * 0.32f))
     }
 
-    val boxSize = minOf(w, h) * 0.22f
+    val boxSize = sim.getHidingSpotHitRadiusPx() * 1.3f
 
     for (spot in sim.hidingSpots) {
         val cx = spot.normX * w
         val cy = spot.normY * h
-        val wiggleDeg = sin(spot.wigglePhase * 28f) * 9f * spot.wigglePhase
+        // Photosensitivity safe wiggle frequency (< 2.7 Hz)
+        val wiggleDeg = sin(spot.wigglePhase * 12f) * 9f * spot.wigglePhase
 
         // Critter popping up behind hiding spot
         if (spot.openAmount > 0.01f) {
@@ -345,6 +348,7 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
 
     // Glowing constellation lines
     for (edge in sim.constellationEdges) {
+        if (!edge.active) continue
         val a = sim.stars.getOrNull(edge.fromId) ?: continue
         val b = sim.stars.getOrNull(edge.toId) ?: continue
         drawLine(

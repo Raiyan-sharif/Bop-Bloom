@@ -11,7 +11,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -80,10 +79,9 @@ class MainActivity : ComponentActivity() {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                 viewModel.audioEngine.stop()
                             }
-                            Lifecycle.Event.ON_DESTROY -> {
+                            Lifecycle.Event.ON_STOP -> {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                 viewModel.audioEngine.stop()
-                                viewModel.speechManager.shutdown()
                             }
                             else -> Unit
                         }
@@ -96,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (!isLoaded) {
-                    // Neutral branded splash background until DataStore loads preferences (Defect C7)
+                    // Neutral branded splash background until DataStore loads preferences
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

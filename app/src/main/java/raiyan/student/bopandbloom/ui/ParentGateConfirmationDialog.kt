@@ -33,7 +33,7 @@ import androidx.compose.ui.window.Dialog
 
 /**
  * Adult-only confirmation step required after holding the Parent Gate for 3.0 seconds.
- * Requires tapping numbered targets in order (1 -> 2 -> 3) before Parent Settings open.
+ * Requires tapping randomly shuffled numbered targets in order (1 -> 2 -> 3) before Parent Settings open.
  */
 @Composable
 fun ParentGateConfirmationDialog(
@@ -41,6 +41,8 @@ fun ParentGateConfirmationDialog(
     onDismiss: () -> Unit
 ) {
     var stepProgress by remember { mutableIntStateOf(1) }
+    // Shuffle positions on each display so buttons are not in fixed 1-2-3 order
+    val shuffledNumbers = remember { listOf(1, 2, 3).shuffled() }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -74,20 +76,14 @@ fun ParentGateConfirmationDialog(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val numbers = listOf(1, 2, 3)
-                    numbers.forEach { num ->
-                        val isNext = num == stepProgress
+                    shuffledNumbers.forEach { num ->
                         val isDone = num < stepProgress
 
                         Box(
                             modifier = Modifier
                                 .size(64.dp)
                                 .background(
-                                    color = when {
-                                        isDone -> Color(0xFF52B788)
-                                        isNext -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
+                                    color = if (isDone) Color(0xFF52B788) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -108,7 +104,7 @@ fun ParentGateConfirmationDialog(
                                 text = num.toString(),
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDone || isNext) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isDone) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

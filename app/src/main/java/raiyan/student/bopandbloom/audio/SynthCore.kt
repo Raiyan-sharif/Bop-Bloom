@@ -2,6 +2,7 @@ package raiyan.student.bopandbloom.audio
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -17,7 +18,7 @@ import kotlin.math.tanh
  * 2. Zero lock primitives (no synchronized / Mutex).
  * 3. SPSC lock-free note queue.
  * 4. Sample-accurate beat clock.
- * 5. Attack & release envelopes + 5 ms voice stealing fade-out.
+ * 5. Attack & release envelopes + 5 ms voice stealing fade-out with pending note queues.
  * 6. Hard peak ceiling strictly <= 0.78 full scale.
  */
 class SynthCore(val sampleRate: Int = 48000) {
@@ -39,7 +40,7 @@ class SynthCore(val sampleRate: Int = 48000) {
         const val MAX_VOICES = 16
         private const val TWO_PI = (2.0 * PI).toFloat()
         const val MAX_PEAK_CEILING = 0.78f
-        private const val STEAL_FADE_SECONDS = 0.005f // 5 ms fade out on stolen voice
+        private const val STEAL_FADE_SECONDS = 0.008f // 8 ms smooth fade out on stolen voice
     }
 
     class Voice {
@@ -54,6 +55,13 @@ class SynthCore(val sampleRate: Int = 48000) {
         var durationSeconds = 0.55f
         var amplitude = 0.35f
 
+        // Pending note queued for after steal fade completes
+        var hasPending = false
+        var pendingFreq = 440f
+        var pendingTimbre = SynthTimbre.MARIMBA
+        var pendingVolume = 0.35f
+        var pendingDuration = 0.55f
+
         fun reset() {
             active = false
             stealing = false
@@ -61,6 +69,7 @@ class SynthCore(val sampleRate: Int = 48000) {
             phase = 0f
             subPhase = 0f
             ageSeconds = 0f
+            hasPending = false
         }
 
         fun init(freq: Float, t: SynthTimbre, vol: Float, dur: Float) {
@@ -71,11 +80,22 @@ class SynthCore(val sampleRate: Int = 48000) {
             amplitude = vol.coerceIn(0.05f, 0.65f)
             durationSeconds = dur.coerceIn(0.08f, 2.2f)
         }
+
+        fun setPending(freq: Float, t: SynthTimbre, vol: Float, dur: Float) {
+            hasPending = true
+            pendingFreq = freq
+            pendingTimbre = t
+            pendingVolume = vol
+            pendingDuration = dur
+        }
     }
 
     val voices = Array(MAX_VOICES) { Voice() }
     val eventRingBuffer = SPSCEventRingBuffer(64)
     private val reusableEvent = SPSCEventRingBuffer.NoteEvent()
+
+    // Counter tracking total started notes for verification
+    val startedNotesCounter = AtomicInteger(0)
 
     // Public step counter readable by main UI thread
     val beatStepCounter = AtomicInteger(0)
@@ -142,8 +162,17 @@ class SynthCore(val sampleRate: Int = 48000) {
                 if (v.stealing) {
                     v.stealFadeTime += dt
                     if (v.stealFadeTime >= STEAL_FADE_SECONDS) {
-                        v.reset()
-                        continue
+                        if (v.hasPending) {
+                            val pFreq = v.pendingFreq
+                            val pTimbre = v.pendingTimbre
+                            val pVol = v.pendingVolume
+                            val pDur = v.pendingDuration
+                            v.init(pFreq, pTimbre, pVol, pDur)
+                            startedNotesCounter.incrementAndGet()
+                        } else {
+                            v.reset()
+                            continue
+                        }
                     }
                 } else if (v.ageSeconds >= v.durationSeconds) {
                     v.reset()
@@ -165,15 +194,16 @@ class SynthCore(val sampleRate: Int = 48000) {
     }
 
     private fun allocateVoice(event: SPSCEventRingBuffer.NoteEvent) {
-        // Find free voice
+        // 1. Find free non-active voice
         for (v in voices) {
             if (!v.active) {
                 v.init(event.freqHz, event.timbre, event.volume, event.durationSeconds)
+                startedNotesCounter.incrementAndGet()
                 return
             }
         }
 
-        // If all 16 voices are busy, perform voice stealing on oldest active non-stealing voice
+        // 2. If all 16 voices are busy, perform voice stealing on oldest active non-stealing voice
         var oldestVoice: Voice? = null
         var oldestAge = -1f
         for (v in voices) {
@@ -186,27 +216,21 @@ class SynthCore(val sampleRate: Int = 48000) {
         oldestVoice?.let { v ->
             v.stealing = true
             v.stealFadeTime = 0f
-        }
-
-        // Allocate in another slot if available, or force re-init after steal
-        for (v in voices) {
-            if (!v.active) {
-                v.init(event.freqHz, event.timbre, event.volume, event.durationSeconds)
-                return
-            }
+            v.setPending(event.freqHz, event.timbre, event.volume, event.durationSeconds)
         }
     }
 
     private fun synthesizeSample(v: Voice, dt: Float): Float {
-        // Attack envelope (5 ms ramp to eliminate start clicks)
-        val attackRamp = min(1f, v.ageSeconds / 0.005f)
+        // Attack envelope (8 ms smooth ramp to eliminate start clicks)
+        val attackRamp = min(1f, v.ageSeconds / 0.008f)
 
         // Release envelope (30 ms smooth end release)
         val remainingSec = v.durationSeconds - v.ageSeconds
         val releaseRamp = if (remainingSec < 0.03f) (remainingSec / 0.03f).coerceIn(0f, 1f) else 1f
 
-        // Steal fade envelope (5 ms smooth fade-out if stolen)
-        val stealFade = if (v.stealing) (1f - (v.stealFadeTime / STEAL_FADE_SECONDS)).coerceIn(0f, 1f) else 1f
+        // Steal fade envelope (smooth cosine fade-out over 8 ms)
+        val stealProgress = (v.stealFadeTime / STEAL_FADE_SECONDS).coerceIn(0f, 1f)
+        val stealFade = if (v.stealing) (0.5f * (1f + cos(stealProgress * PI.toFloat()))) else 1f
 
         val envelope = attackRamp * releaseRamp * stealFade
         val normProgress = (v.ageSeconds / v.durationSeconds).coerceIn(0f, 1f)

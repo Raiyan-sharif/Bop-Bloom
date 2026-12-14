@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -67,12 +69,25 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                // Reduce route gain when headphones/Bluetooth unplugged without overwriting masterVolume
+                // Lower route gain when headphones/Bluetooth unplugged without overwriting masterVolume
                 synthCore.routeGain = 0.5f
             }
         }
     }
     private var isNoisyRegistered = false
+
+    private val deviceCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                // Restore route gain when a new output route is connected
+                synthCore.routeGain = 1.0f
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                synthCore.routeGain = 0.5f
+            }
+        }
+    } else null
 
     init {
         val sr = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
@@ -86,8 +101,12 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
     fun start() {
         if (isRunning) return
 
-        requestAudioFocus()
+        // 1. Request Audio Focus & check result before playing
+        val focusGranted = requestAudioFocus()
+        if (!focusGranted) return
+
         registerNoisyReceiver()
+        registerDeviceCallback()
 
         val minBufBytes = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -130,6 +149,7 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
         isRunning = false
 
         unregisterNoisyReceiver()
+        unregisterDeviceCallback()
         abandonAudioFocus()
 
         try {
@@ -143,6 +163,7 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             audioTrack?.flush()
             audioTrack?.release()
         } catch (_: IllegalStateException) {
+        } catch (_: Exception) {
         }
         audioTrack = null
     }
@@ -186,28 +207,34 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
 
     override fun onAudioFocusChange(focusChange: Int) {
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS -> {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 synthCore.focusGain = 0f
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                synthCore.focusGain = 0.2f
+                try {
+                    audioTrack?.pause()
+                } catch (_: Exception) {
+                }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 synthCore.focusGain = 0.35f
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 synthCore.focusGain = 1.0f
-                synthCore.routeGain = 1.0f
+                if (isRunning && audioTrack != null && audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    try {
+                        audioTrack?.play()
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
     }
 
-    private fun requestAudioFocus() {
+    private fun requestAudioFocus(): Boolean {
         val attr = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(attr)
                 .setOnAudioFocusChangeListener(this)
@@ -217,6 +244,7 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             @Suppress("DEPRECATION")
             audioManager.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         }
+        return res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonAudioFocus() {
@@ -243,6 +271,24 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             } catch (_: IllegalArgumentException) {
             }
             isNoisyRegistered = false
+        }
+    }
+
+    private fun registerDeviceCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && deviceCallback != null) {
+            try {
+                audioManager.registerAudioDeviceCallback(deviceCallback, null)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun unregisterDeviceCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && deviceCallback != null) {
+            try {
+                audioManager.unregisterAudioDeviceCallback(deviceCallback)
+            } catch (_: Exception) {
+            }
         }
     }
 }

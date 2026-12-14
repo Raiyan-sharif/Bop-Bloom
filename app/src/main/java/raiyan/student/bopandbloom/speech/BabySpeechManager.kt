@@ -70,10 +70,14 @@ class BabySpeechManager(
     }
 
     fun shutdown() {
+        if (!isReady && tts == null) return
         isReady = false
         audioEngine?.isDuckedBySpeech = false
-        tts?.stop()
-        tts?.shutdown()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
         tts = null
     }
 }

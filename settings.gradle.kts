@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "BopAndBloom"
 include(":app")
- 
+include(":baselineprofile")
