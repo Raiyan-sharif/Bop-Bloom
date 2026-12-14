@@ -5,11 +5,14 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Lock-free, allocation-free Single-Producer Single-Consumer (SPSC) ring buffer
  * for transferring note trigger events from the UI thread to the low-latency audio thread.
+ *
+ * Strict SPSC contract: Only the UI thread calls offer(), and only the Audio thread calls poll().
+ * When full, offer() drops the incoming event and returns false without modifying tail.
  */
 class SPSCEventRingBuffer(capacity: Int = 64) {
-    // Capacity must be power of 2
+
     private val mask = (findNextPowerOfTwo(capacity) - 1)
-    private val bufferSize = mask + 1
+    val bufferSize = mask + 1
 
     class NoteEvent {
         var freqHz: Float = 440f
@@ -34,8 +37,8 @@ class SPSCEventRingBuffer(capacity: Int = 64) {
         val currentTail = tail.get()
 
         if (currentHead - currentTail >= bufferSize) {
-            // Buffer full: drop oldest event by advancing tail to avoid lock/blocking
-            tail.lazySet(currentTail + 1)
+            // Buffer full: drop incoming event safely without touching tail
+            return false
         }
 
         val index = currentHead and mask

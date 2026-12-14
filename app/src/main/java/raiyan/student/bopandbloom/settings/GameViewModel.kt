@@ -3,17 +3,36 @@ package raiyan.student.bopandbloom.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import raiyan.student.bopandbloom.audio.BabyAudioEngine
 import raiyan.student.bopandbloom.audio.SynthTimbre
+import raiyan.student.bopandbloom.engine.AudioEngineNotePlayer
+import raiyan.student.bopandbloom.engine.GameSimulation
+import raiyan.student.bopandbloom.engine.SpeechManagerWordSpeaker
+import raiyan.student.bopandbloom.engine.SystemGameClock
 import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.model.WorldType
+import raiyan.student.bopandbloom.speech.BabySpeechManager
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = UserPreferencesRepository(application)
+
+    val audioEngine: BabyAudioEngine = BabyAudioEngine(application)
+    val speechManager: BabySpeechManager = BabySpeechManager(application, audioEngine)
+    val simulation: GameSimulation = GameSimulation(
+        notePlayer = AudioEngineNotePlayer(audioEngine),
+        speechManager = SpeechManagerWordSpeaker(speechManager),
+        clock = SystemGameClock()
+    )
+
+    private val _isDataStoreLoaded = MutableStateFlow(false)
+    val isDataStoreLoaded: StateFlow<Boolean> = _isDataStoreLoaded.asStateFlow()
 
     val prefsState: StateFlow<UserPreferencesState> = repository.userPreferencesFlow
         .stateIn(
@@ -21,6 +40,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = UserPreferencesState()
         )
+
+    init {
+        viewModelScope.launch {
+            repository.userPreferencesFlow.collect { prefs ->
+                simulation.worldType = prefs.worldType
+                simulation.ageMode = prefs.ageMode
+                simulation.defaultTimbre = prefs.defaultTimbre
+                simulation.sessionTimerMinutes = prefs.sessionTimerMinutes
+                simulation.isAutoRotateEnabled = prefs.isAutoRotateEnabled
+
+                audioEngine.masterVolume = prefs.masterVolume
+                audioEngine.isMuted = prefs.isMuted
+                speechManager.isMuted = prefs.isMuted
+
+                _isDataStoreLoaded.value = true
+            }
+        }
+    }
 
     fun selectWorld(world: WorldType) {
         viewModelScope.launch {
@@ -62,5 +99,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setDefaultTimbre(timbre)
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audioEngine.stop()
+        speechManager.shutdown()
     }
 }

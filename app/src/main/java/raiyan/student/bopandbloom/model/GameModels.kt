@@ -91,18 +91,40 @@ enum class DropColor(
 class Raindrop(
     var x: Float,
     var y: Float,
-    val radius: Float,
-    val speedY: Float,
-    val colorType: DropColor,
+    var radius: Float,
+    var speedY: Float,
+    var colorType: DropColor,
     var wobblePhase: Float
-)
+) {
+    var active: Boolean = true
+
+    fun reset(px: Float, py: Float, rad: Float, spdY: Float, col: DropColor, wobble: Float) {
+        active = true
+        x = px
+        y = py
+        radius = rad
+        speedY = spdY
+        colorType = col
+        wobblePhase = wobble
+    }
+}
 
 class Flower(
-    val x: Float,
-    val colorType: DropColor,
+    var x: Float,
+    var colorType: DropColor,
     var bloomProgress: Float = 0.05f,
     var swayPhase: Float = 0f
-)
+) {
+    var active: Boolean = true
+
+    fun reset(px: Float, col: DropColor) {
+        active = true
+        x = px
+        colorType = col
+        bloomProgress = 0.05f
+        swayPhase = 0f
+    }
+}
 
 class SplashParticle {
     var active: Boolean = false
@@ -154,10 +176,19 @@ class StarNode(
 )
 
 class ConstellationEdge(
-    val fromId: Int,
-    val toId: Int,
+    var fromId: Int,
+    var toId: Int,
     var alpha: Float = 1f
-)
+) {
+    var active: Boolean = true
+
+    fun reset(fId: Int, tId: Int) {
+        active = true
+        fromId = fId
+        toId = tId
+        alpha = 1f
+    }
+}
 
 class TouchRipple {
     var active: Boolean = false

@@ -4,18 +4,25 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,12 +30,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import raiyan.student.bopandbloom.audio.BabyAudioEngine
-import raiyan.student.bopandbloom.audio.BabySpeechManager
-import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.settings.GameViewModel
 import raiyan.student.bopandbloom.ui.GameCanvasScreen
 import raiyan.student.bopandbloom.ui.ParentSettingsSheet
+import raiyan.student.bopandbloom.ui.theme.BopAndBloomTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -39,33 +44,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         hideSystemBars()
 
-        val audioEngine = BabyAudioEngine(this)
-        val speechManager = BabySpeechManager(this, audioEngine)
-        val simulation = GameSimulation(audioEngine, speechManager)
-
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            val prefs by viewModel.prefsState.collectAsStateWithLifecycle()
+            val isLoaded by viewModel.isDataStoreLoaded.collectAsStateWithLifecycle()
+
+            BopAndBloomTheme(ageMode = prefs.ageMode) {
                 val lifecycleOwner = LocalLifecycleOwner.current
-                val prefs by viewModel.prefsState.collectAsStateWithLifecycle()
 
                 var showParentSheet by remember { mutableStateOf(false) }
-
-                // Synchronize DataStore state with GameSimulation & BabyAudioEngine
-                DisposableEffect(prefs) {
-                    simulation.worldType = prefs.worldType
-                    simulation.ageMode = prefs.ageMode
-                    simulation.sessionTimerMinutes = prefs.sessionTimerMinutes
-                    simulation.isAutoRotateEnabled = prefs.isAutoRotateEnabled
-
-                    audioEngine.masterVolume = prefs.masterVolume
-                    audioEngine.isMuted = prefs.isMuted
-                    speechManager.isMuted = prefs.isMuted
-                    onDispose { }
-                }
+                var showPinningGuidance by remember { mutableStateOf(false) }
+                var isPinnedState by remember { mutableStateOf(isScreenPinned()) }
 
                 // Dynamic Keep Screen On flag: ONLY during active play
-                DisposableEffect(showParentSheet, simulation.isWindDownComplete) {
-                    val shouldKeepOn = !showParentSheet && !simulation.isWindDownComplete
+                DisposableEffect(showParentSheet, viewModel.simulation.isWindDownComplete) {
+                    val shouldKeepOn = !showParentSheet && !viewModel.simulation.isWindDownComplete
                     if (shouldKeepOn) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
@@ -81,16 +73,17 @@ class MainActivity : ComponentActivity() {
                         when (event) {
                             Lifecycle.Event.ON_RESUME -> {
                                 hideSystemBars()
-                                audioEngine.start()
+                                isPinnedState = isScreenPinned()
+                                viewModel.audioEngine.start()
                             }
                             Lifecycle.Event.ON_PAUSE -> {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                audioEngine.stop()
+                                viewModel.audioEngine.stop()
                             }
                             Lifecycle.Event.ON_DESTROY -> {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                audioEngine.stop()
-                                speechManager.shutdown()
+                                viewModel.audioEngine.stop()
+                                viewModel.speechManager.shutdown()
                             }
                             else -> Unit
                         }
@@ -98,57 +91,72 @@ class MainActivity : ComponentActivity() {
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
                         lifecycleOwner.lifecycle.removeObserver(observer)
-                        audioEngine.stop()
-                        speechManager.shutdown()
+                        viewModel.audioEngine.stop()
                     }
                 }
 
-                val isPinned = isScreenPinned()
-
-                GameCanvasScreen(
-                    simulation = simulation,
-                    currentWorld = prefs.worldType,
-                    currentAgeMode = prefs.ageMode,
-                    isParentSettingsOpen = showParentSheet,
-                    onOpenParentSettings = { showParentSheet = true }
-                )
-
-                if (showParentSheet) {
-                    ParentSettingsSheet(
-                        selectedWorld = prefs.worldType,
-                        selectedAgeMode = prefs.ageMode,
-                        selectedTimbre = prefs.defaultTimbre,
-                        masterVolume = prefs.masterVolume,
-                        isMuted = prefs.isMuted,
-                        sessionTimerMinutes = prefs.sessionTimerMinutes,
-                        isAutoRotateEnabled = prefs.isAutoRotateEnabled,
-                        isScreenPinned = isPinned,
-                        onSelectWorld = { world -> viewModel.selectWorld(world) },
-                        onSelectAgeMode = { mode -> viewModel.selectAgeMode(mode) },
-                        onSelectTimbre = { timbre -> viewModel.selectDefaultTimbre(timbre) },
-                        onVolumeChange = { vol -> viewModel.setMasterVolume(vol) },
-                        onMuteToggle = { muted -> viewModel.toggleMute(muted) },
-                        onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },
-                        onToggleAutoRotate = { enabled -> viewModel.toggleAutoRotate(enabled) },
-                        onPinScreenForBaby = {
-                            try {
-                                startLockTask()
-                            } catch (_: Exception) {
-                                Toast.makeText(
-                                    this,
-                                    "Enable Screen Pinning in Android Settings > Security to lock the screen.",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        },
-                        onUnpinScreen = {
-                            try {
-                                stopLockTask()
-                            } catch (_: Exception) {
-                            }
-                        },
-                        onDismiss = { showParentSheet = false }
+                if (!isLoaded) {
+                    // Neutral branded splash background until DataStore loads preferences (Defect C7)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF0D1322)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Bop & Bloom",
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                } else {
+                    GameCanvasScreen(
+                        simulation = viewModel.simulation,
+                        currentWorld = prefs.worldType,
+                        currentAgeMode = prefs.ageMode,
+                        isParentSettingsOpen = showParentSheet,
+                        onOpenParentSettings = { showParentSheet = true }
                     )
+
+                    if (showParentSheet) {
+                        ParentSettingsSheet(
+                            selectedWorld = prefs.worldType,
+                            selectedAgeMode = prefs.ageMode,
+                            selectedTimbre = prefs.defaultTimbre,
+                            masterVolume = prefs.masterVolume,
+                            isMuted = prefs.isMuted,
+                            sessionTimerMinutes = prefs.sessionTimerMinutes,
+                            isAutoRotateEnabled = prefs.isAutoRotateEnabled,
+                            isScreenPinned = isPinnedState,
+                            showPinningGuidance = showPinningGuidance,
+                            onSelectWorld = { world -> viewModel.selectWorld(world) },
+                            onSelectAgeMode = { mode -> viewModel.selectAgeMode(mode) },
+                            onSelectTimbre = { timbre -> viewModel.selectDefaultTimbre(timbre) },
+                            onVolumeChange = { vol -> viewModel.setMasterVolume(vol) },
+                            onMuteToggle = { muted -> viewModel.toggleMute(muted) },
+                            onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },
+                            onToggleAutoRotate = { enabled -> viewModel.toggleAutoRotate(enabled) },
+                            onPinScreenForBaby = {
+                                try {
+                                    startLockTask()
+                                    isPinnedState = isScreenPinned()
+                                    showPinningGuidance = !isPinnedState
+                                } catch (_: Exception) {
+                                    showPinningGuidance = true
+                                }
+                            },
+                            onUnpinScreen = {
+                                try {
+                                    stopLockTask()
+                                    isPinnedState = isScreenPinned()
+                                    showPinningGuidance = false
+                                } catch (_: Exception) {
+                                }
+                            },
+                            onDismiss = { showParentSheet = false }
+                        )
+                    }
                 }
             }
         }

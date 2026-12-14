@@ -1,29 +1,38 @@
-# Architectural & Implementation Decisions - Bop & Bloom
+# Architectural Decisions - Bop & Bloom
 
-## 1. Package Structure
-To maintain a modular codebase, code is organized under `raiyan.student.bopandbloom`:
-- `audio/`: `BabyAudioEngine`, `SynthTimbre`, `SPSCEventRingBuffer`, audio focus & noisy broadcast receivers.
-- `speech/`: `BabySpeechManager` wrapping `TextToSpeech` with ducking and visual fallbacks.
-- `model/`: Immutable state data classes, domain enums (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`).
-- `engine/`: `GameSimulation` (pure Kotlin, unit-testable game loop, physics, object pools).
-- `settings/`: `UserPreferencesRepository` (Jetpack DataStore Preferences) and `GameViewModel`.
-- `ui/`: `GameCanvasScreen`, `WorldRenderers`, `ParentSettingsSheet`, `WindDownScreen`, themes.
-- `util/`: Helper utilities (e.g. rate limiters, screen pinning helpers).
+## 1. Pure DSP Core Architecture (`SynthCore`)
+- Extract all PCM audio synthesis, 16-voice allocation, attack/release envelopes, 5 ms voice stealing fade-out, sample-accurate beat clock counting, and `tanh` peak limiting (capped at ≤ 0.78) into a pure-Kotlin class `SynthCore`.
+- `SynthCore` operates on raw `FloatArray` buffers and is 100% testable offline without Android `AudioTrack` or OS dependencies.
+- `BabyAudioEngine` wraps `SynthCore`, managing the native `AudioTrack` stream, thread loop, Audio Focus, and headphone unplug broadcast receiver.
 
-## 2. Lock-Free Real-Time Audio Architecture
-- To prevent audio buffer underruns and jitter on Android's low-latency audio thread, `BabyAudioEngine` uses a lock-free Single-Producer Single-Consumer (SPSC) ring buffer to send note trigger commands from the UI thread to the audio render loop thread.
-- The audio render thread performs zero memory allocations, zero locks (`synchronized`), zero logging, and zero coroutines inside `renderAudioLoop()`.
-- Voices use a preallocated 16-element array. Each voice includes exponential/linear attack envelopes (≥2 ms) and release envelopes to eliminate audio clicks/pops on note start, note stop, or voice stealing.
+## 2. Lock-Free Audio-Thread Isolation & SPSC Event Queue
+- Note commands from the UI thread are posted to `SynthCore` via `SPSCEventRingBuffer`.
+- The beat clock runs entirely inside `SynthCore` during buffer rendering, exposing current beat step through an `AtomicInteger`. The UI thread reads this `AtomicInteger` during vsync frame updates to trigger loop notes.
+- The UI thread is the **sole producer** calling `SPSCEventRingBuffer.offer()`.
+- When `SPSCEventRingBuffer` is full, `offer()` drops the incoming event and returns `false` without modifying `tail`.
 
-## 3. Preallocated Object Pools for 60 FPS Canvas Graphics
-- Instead of allocating and garbage collecting short-lived `TouchRipple` and `SplashParticle` objects dynamically during touch events, `GameSimulation` uses preallocated object pools with active/inactive flags.
-- Render state is stored in plain Kotlin arrays/lists passed directly to Compose `Canvas` drawing scopes, avoiding snapshot-state tracking overhead during vsync updates (`withFrameNanos`).
+## 3. Audio Gain Separation
+- Parent master volume is stored in `masterVolume` and modified *only* by parent settings controls.
+- Transient audio focus shifts modify `focusGain` (1.0f active, 0.35f ducked, 0f lost).
+- Headphone unplugging modifies `routeGain` (0.5f on noisy event).
+- Speech ducking modifies `speechGain` (0.35f while TTS speaks).
+- Total output gain is calculated as `masterVolume * focusGain * routeGain * speechGain`.
 
-## 4. Jetpack DataStore Preferences & ViewModel
-- Game preferences (age mode, selected world, master volume, mute state, auto-rotate world, session timer duration) are stored asynchronously using Jetpack DataStore (`PreferencesDataStore`).
-- `GameViewModel` manages `StateFlow` state, ensuring settings survive screen rotation and process death.
+## 4. Child Safety & Two-Step Parent Gate
+- Parent Gate pill touch tracking requires **exactly one** pointer inside the pill's actual bounds that moves less than 12 dp over a continuous 3.0-second period.
+- Any secondary touch anywhere on screen or movement > 12 dp immediately resets the 3.0-second hold timer.
+- Upon 3.0s completion, an adult-only visual confirmation dialog ("Tap targets 1, 2, 3 in sequence") appears before Parent Settings opens.
+- Hardcoded top-right dead zone is eliminated; touches outside the pill's actual bounds register as standard game taps.
 
-## 5. Child Safety & Parent Gate Isolation
-- The Parent Gate top-right lock pill requires a continuous 3.0-second single touch with visual progress feedback.
-- Multi-touch events across the rest of the canvas are filtered out from the Parent Gate hit box so that active baby play cannot interrupt or prematurely trigger parent controls.
-- Screen pinning calls `Activity.startLockTask()`, with `stopLockTask()` accessible exclusively through the verified Parent Gate sheet.
+## 5. Pure Interfaces for GameSimulation & Fake-Based Tests
+- `GameSimulation` depends on abstractions: `NotePlayer`, `WordSpeaker`, and `GameClock`.
+- `GameSimulationTest` uses test fakes (`FakeNotePlayer`, `FakeWordSpeaker`, `FakeGameClock`) to test real simulation logic end-to-end without mocking frameworks or copied logic.
+
+## 6. Reactive StateFlow & ViewModel Lifecycle
+- `GameSimulation` session phase (`SessionPhase.PLAYING`, `WINDING_DOWN`, `COMPLETED`) and screen dimming are exposed via Compose `StateFlow` / Compose `State` so UI recompositions trigger reliably.
+- `GameViewModel` holds long-lived simulation and audio references across activity configuration changes and screen rotations.
+
+## 7. Density-Independent & Photosensitive Responsive Visuals
+- All touch targets, particle sizes, raindrop radii, and star nodes are scaled using `dp` units and density factors.
+- In Infant 6–12M mode, hit target bounds are guaranteed to be at least 96 dp wide/high.
+- All visual animations (wobbles, wiggles, twinkling) operate below 2.5 Hz to satisfy photosensitivity guidelines (< 3.0 Hz).

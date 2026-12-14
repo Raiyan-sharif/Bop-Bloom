@@ -1,9 +1,12 @@
 package raiyan.student.bopandbloom.engine
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import raiyan.student.bopandbloom.audio.BabyAudioEngine
-import raiyan.student.bopandbloom.audio.BabySpeechManager
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.*
 import kotlin.math.PI
@@ -12,38 +15,49 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
+enum class SessionPhase {
+    PLAYING,
+    WINDING_DOWN,
+    COMPLETED
+}
+
 /**
- * 60+ fps frame-rate-independent simulation engine managing all four play worlds,
- * preallocated object pools, multi-touch pointer rate-limiting, auto-rotating worlds,
- * and session wind-down timers.
+ * 60+ fps frame-rate-independent simulation engine managing all four play worlds.
+ * Decoupled via [NotePlayer], [WordSpeaker], and [GameClock] interfaces for 100% unit testability.
  */
 class GameSimulation(
-    private val audioEngine: BabyAudioEngine,
-    private val speechManager: BabySpeechManager
+    private val notePlayer: NotePlayer,
+    private val speechManager: WordSpeaker,
+    private val clock: GameClock = SystemGameClock()
 ) {
-    var worldType: WorldType = WorldType.ANIMAL_CHOIR
+    private var _worldType by mutableStateOf(WorldType.ANIMAL_CHOIR)
+    var worldType: WorldType
+        get() = _worldType
         set(value) {
-            field = value
-            audioEngine.bpm = if (value == WorldType.STARLIGHT_LULLABY) 60f else 90f
+            _worldType = value
             activeBannerWord = ""
             bannerAlpha = 0f
             autoRotateTimer = 0f
         }
 
-    var ageMode: AgeMode = AgeMode.TODDLER_12_24M
+    var ageMode: AgeMode by mutableStateOf(AgeMode.TODDLER_12_24M)
+    var defaultTimbre: SynthTimbre by mutableStateOf(SynthTimbre.MARIMBA)
 
     var canvasWidth: Float = 1920f
     var canvasHeight: Float = 1080f
 
-    var activeBannerWord: String = ""
-    var bannerAlpha: Float = 0f
+    var activeBannerWord: String by mutableStateOf("")
+    var bannerAlpha: Float by mutableFloatStateOf(0f)
     var elapsedTime: Float = 0f
 
-    // Session Wind-Down Timer State
+    // Session Wind-Down Phase State (Compose Reactive State)
+    var sessionPhase: SessionPhase by mutableStateOf(SessionPhase.PLAYING)
     var sessionTimerMinutes: Int = 0 // 0 = off, 5, 10, 15
     var sessionElapsedSeconds: Float = 0f
-    var screenDimAlpha: Float = 0f
-    var isWindDownComplete: Boolean = false
+    var screenDimAlpha: Float by mutableFloatStateOf(0f)
+
+    val isWindDownComplete: Boolean
+        get() = sessionPhase == SessionPhase.COMPLETED
 
     // Auto-Rotate World State
     var isAutoRotateEnabled: Boolean = false
@@ -53,34 +67,13 @@ class GameSimulation(
     val ripplePool = Array(32) { TouchRipple() }
     val particlePool = Array(128) { SplashParticle() }
 
-    // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
-    private val pointerLastTriggerNanos = HashMap<Long, Long>()
-    private val POINTER_RATE_LIMIT_NANOS = 66_000_000L
-
-    // World 1: Animal Choir
-    val animals = listOf(
-        AnimalActor(AnimalSpecies.COW, 0.16f, 0.56f),
-        AnimalActor(AnimalSpecies.DUCK, 0.33f, 0.64f),
-        AnimalActor(AnimalSpecies.BIRD, 0.50f, 0.36f),
-        AnimalActor(AnimalSpecies.FROG, 0.67f, 0.64f),
-        AnimalActor(AnimalSpecies.CAT, 0.84f, 0.56f)
-    )
-
-    // World 2: Color Rain
-    val raindrops = mutableListOf<Raindrop>()
-    val flowers = mutableListOf<Flower>()
-    private var rainSpawnTimer = 0f
-
-    // World 3: Peek-a-Boo Grove
-    val hidingSpots = listOf(
-        HidingSpot(HidingSpotType.BUSH, 0.20f, 0.62f),
-        HidingSpot(HidingSpotType.LOG, 0.40f, 0.66f),
-        HidingSpot(HidingSpotType.BARN, 0.60f, 0.60f),
-        HidingSpot(HidingSpotType.POT, 0.80f, 0.64f)
-    )
-    private var knockCooldown = 1.5f
-
-    // World 4: Starlight Lullaby
+    // Preallocated pools for drops, flowers, edges
+    val raindrops = Array(16) {
+        Raindrop(0f, 0f, 42f, 200f, DropColor.RED, 0f).apply { active = false }
+    }
+    val flowers = Array(24) {
+        Flower(0f, DropColor.RED).apply { active = false }
+    }
     val stars = List(14) { idx ->
         val cols = 7
         val col = idx % cols
@@ -93,15 +86,75 @@ class GameSimulation(
             twinklePhase = idx * 0.9f
         )
     }
-    val constellationEdges = mutableListOf<ConstellationEdge>()
-    private val lastConnectedStarByPointer = HashMap<Long, Int>()
+    val constellationEdges = Array(32) {
+        ConstellationEdge(0, 0, 0f).apply { active = false }
+    }
 
-    init {
-        audioEngine.onBeatStepListener = { step ->
-            if (worldType == WorldType.ANIMAL_CHOIR && !isWindDownComplete) {
+    // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
+    private val MAX_POINTER_SLOTS = 32
+    private val pointerIdSlots = LongArray(MAX_POINTER_SLOTS) { -1L }
+    private val pointerLastNanosSlots = LongArray(MAX_POINTER_SLOTS) { 0L }
+    private val lastConnectedStarSlots = IntArray(MAX_POINTER_SLOTS) { -1 }
+    private val POINTER_RATE_LIMIT_NANOS = 66_000_000L
+
+    // World 1: Animal Choir
+    val animals = listOf(
+        AnimalActor(AnimalSpecies.COW, 0.16f, 0.56f),
+        AnimalActor(AnimalSpecies.DUCK, 0.33f, 0.64f),
+        AnimalActor(AnimalSpecies.BIRD, 0.50f, 0.36f),
+        AnimalActor(AnimalSpecies.FROG, 0.67f, 0.64f),
+        AnimalActor(AnimalSpecies.CAT, 0.84f, 0.56f)
+    )
+
+    // World 3: Peek-a-Boo Grove
+    val hidingSpots = listOf(
+        HidingSpot(HidingSpotType.BUSH, 0.20f, 0.62f),
+        HidingSpot(HidingSpotType.LOG, 0.40f, 0.66f),
+        HidingSpot(HidingSpotType.BARN, 0.60f, 0.60f),
+        HidingSpot(HidingSpotType.POT, 0.80f, 0.64f)
+    )
+    private var knockCooldown = 1.5f
+    private var rainSpawnTimer = 0f
+    private var lastProcessedBeatStep = -1
+
+    fun resetSession() {
+        sessionElapsedSeconds = 0f
+        screenDimAlpha = 0f
+        sessionPhase = SessionPhase.PLAYING
+    }
+
+    fun update(dt: Float) {
+        val clampedDt = dt.coerceIn(0.001f, 0.05f)
+        elapsedTime += clampedDt
+
+        // 1. Session Wind-Down Timer Step
+        if (sessionTimerMinutes > 0 && sessionPhase != SessionPhase.COMPLETED) {
+            sessionElapsedSeconds += clampedDt
+            val totalSeconds = sessionTimerMinutes * 60f
+            val remainingSeconds = totalSeconds - sessionElapsedSeconds
+
+            if (remainingSeconds <= 45f) {
+                sessionPhase = SessionPhase.WINDING_DOWN
+                val progress = (1f - (remainingSeconds / 45f)).coerceIn(0f, 1f)
+                screenDimAlpha = progress * 0.85f
+            }
+
+            if (sessionElapsedSeconds >= totalSeconds) {
+                sessionPhase = SessionPhase.COMPLETED
+                screenDimAlpha = 0.92f
+            }
+        }
+
+        if (sessionPhase == SessionPhase.COMPLETED) return
+
+        // 2. UI-Thread Beat Clock Processing (Sole Producer for Note Events)
+        val currentStep = notePlayer.getBeatStep()
+        if (currentStep != lastProcessedBeatStep) {
+            lastProcessedBeatStep = currentStep
+            if (worldType == WorldType.ANIMAL_CHOIR) {
                 for (animal in animals) {
-                    if (animal.isLooping && step in animal.species.loopSteps) {
-                        audioEngine.playFrequency(
+                    if (animal.isLooping && currentStep in animal.species.loopSteps) {
+                        notePlayer.playFrequency(
                             freqHz = animal.species.baseFreq,
                             timbre = animal.species.timbre,
                             volume = 0.26f,
@@ -113,40 +166,8 @@ class GameSimulation(
                 }
             }
         }
-    }
 
-    fun resetSession() {
-        sessionElapsedSeconds = 0f
-        screenDimAlpha = 0f
-        isWindDownComplete = false
-    }
-
-    fun update(dt: Float) {
-        val clampedDt = dt.coerceIn(0.001f, 0.05f)
-        elapsedTime += clampedDt
-
-        // 1. Session Wind-Down Timer Step
-        if (sessionTimerMinutes > 0 && !isWindDownComplete) {
-            sessionElapsedSeconds += clampedDt
-            val totalSeconds = sessionTimerMinutes * 60f
-            val remainingSeconds = totalSeconds - sessionElapsedSeconds
-
-            if (remainingSeconds <= 45f) {
-                val progress = (1f - (remainingSeconds / 45f)).coerceIn(0f, 1f)
-                screenDimAlpha = progress * 0.85f
-                val targetBpm = if (worldType == WorldType.STARLIGHT_LULLABY) 60f else 90f
-                audioEngine.bpm = targetBpm * (1f - progress * 0.5f)
-            }
-
-            if (sessionElapsedSeconds >= totalSeconds) {
-                isWindDownComplete = true
-                screenDimAlpha = 0.92f
-            }
-        }
-
-        if (isWindDownComplete) return
-
-        // 2. Auto-Rotate World Timer Step
+        // 3. Auto-Rotate World Timer Step
         if (isAutoRotateEnabled) {
             autoRotateTimer += clampedDt
             if (autoRotateTimer >= 45f) {
@@ -157,19 +178,18 @@ class GameSimulation(
             }
         }
 
-        // 3. Banner Alpha Decay
+        // 4. Banner Alpha Decay
         if (bannerAlpha > 0f) {
             bannerAlpha = (bannerAlpha - clampedDt * 0.45f).coerceAtLeast(0f)
         }
 
-        // 4. Update Preallocated Ripples
+        // 5. Update Preallocated Object Pools
         for (r in ripplePool) {
             if (!r.active) continue
             r.progress += clampedDt * 1.4f
             if (r.progress >= 1f) r.active = false
         }
 
-        // 5. Update Preallocated Particles
         for (p in particlePool) {
             if (!p.active) continue
             p.x += p.vx * clampedDt
@@ -204,37 +224,46 @@ class GameSimulation(
 
     private fun updateColorRain(dt: Float) {
         rainSpawnTimer -= dt
-        if (rainSpawnTimer <= 0f && raindrops.size < 9) {
+        var activeCount = 0
+        for (d in raindrops) {
+            if (d.active) activeCount++
+        }
+
+        if (rainSpawnTimer <= 0f && activeCount < 9) {
             rainSpawnTimer = if (ageMode == AgeMode.INFANT_6_12M) 1.35f else 0.95f
             val colorType = DropColor.entries[Random.nextInt(DropColor.entries.size)]
             val margin = canvasWidth * 0.1f
-            raindrops.add(
-                Raindrop(
-                    x = Random.nextFloat() * (canvasWidth - margin * 2f) + margin,
-                    y = canvasHeight * 0.16f,
-                    radius = if (ageMode == AgeMode.INFANT_6_12M) 52f else 42f,
-                    speedY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.14f else 0.19f),
-                    colorType = colorType,
-                    wobblePhase = Random.nextFloat() * 6.28f
-                )
-            )
+
+            for (d in raindrops) {
+                if (!d.active) {
+                    d.reset(
+                        px = Random.nextFloat() * (canvasWidth - margin * 2f) + margin,
+                        py = canvasHeight * 0.16f,
+                        rad = if (ageMode == AgeMode.INFANT_6_12M) 52f else 42f,
+                        spdY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.14f else 0.19f),
+                        col = colorType,
+                        wobble = Random.nextFloat() * 6.28f
+                    )
+                    break
+                }
+            }
         }
 
         val groundY = canvasHeight * 0.86f
-        val iter = raindrops.iterator()
-        while (iter.hasNext()) {
-            val drop = iter.next()
+        for (drop in raindrops) {
+            if (!drop.active) continue
             drop.y += drop.speedY * dt
-            drop.wobblePhase += dt * 3f
+            drop.wobblePhase += dt * 2.2f // Photosensitivity safe oscillation (< 2.5 Hz)
             if (drop.y >= groundY) {
                 sproutFlowerAt(drop.x, drop.colorType, playSound = false)
-                iter.remove()
+                drop.active = false
             }
         }
 
         for (flower in flowers) {
+            if (!flower.active) continue
             flower.bloomProgress = (flower.bloomProgress + dt * 2.2f).coerceAtMost(1f)
-            flower.swayPhase += dt * 2f
+            flower.swayPhase += dt * 2.0f // Photosensitivity safe sway (< 2.5 Hz)
         }
     }
 
@@ -247,7 +276,7 @@ class GameSimulation(
                 val chosen = closedSpots[Random.nextInt(closedSpots.size)]
                 chosen.isKnocking = true
                 chosen.wigglePhase = 1f
-                audioEngine.playFrequency(392.00f, SynthTimbre.SOFT_KNOCK, 0.30f, 0.18f)
+                notePlayer.playFrequency(392.00f, SynthTimbre.SOFT_KNOCK, 0.30f, 0.18f)
             }
         }
 
@@ -270,22 +299,18 @@ class GameSimulation(
 
     private fun updateStarlight(dt: Float) {
         for (star in stars) {
-            star.twinklePhase += dt * 2.2f
+            star.twinklePhase += dt * 2.0f // Photosensitivity safe twinkle (< 2.5 Hz)
             star.litAmount = (star.litAmount - dt * 0.18f).coerceAtLeast(0.25f)
         }
-        val edgeIter = constellationEdges.iterator()
-        while (edgeIter.hasNext()) {
-            val edge = edgeIter.next()
+        for (edge in constellationEdges) {
+            if (!edge.active) continue
             edge.alpha -= dt * 0.14f
-            if (edge.alpha <= 0f) edgeIter.remove()
+            if (edge.alpha <= 0f) edge.active = false
         }
     }
 
-    /**
-     * Called on every new finger or open-palm contact (independent PointerId).
-     */
     fun onPointerDown(pointerId: Long, position: Offset) {
-        if (isWindDownComplete) return
+        if (sessionPhase == SessionPhase.COMPLETED) return
         if (shouldRateLimitPointer(pointerId)) return
 
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
@@ -296,17 +321,14 @@ class GameSimulation(
             WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = false)
             WorldType.PEEK_A_BOO -> handlePeekABooTouch(position, normX)
             WorldType.STARLIGHT_LULLABY -> {
-                lastConnectedStarByPointer.remove(pointerId)
+                setConnectedStarForPointer(pointerId, -1)
                 handleStarlightTouch(pointerId, position, normX, isInitialTap = true)
             }
         }
     }
 
-    /**
-     * Called when an active finger swipes across the glass.
-     */
     fun onPointerMove(pointerId: Long, position: Offset) {
-        if (isWindDownComplete) return
+        if (sessionPhase == SessionPhase.COMPLETED) return
         if (shouldRateLimitPointer(pointerId)) return
 
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
@@ -322,23 +344,58 @@ class GameSimulation(
     }
 
     fun onPointerUp(pointerId: Long) {
-        lastConnectedStarByPointer.remove(pointerId)
-        pointerLastTriggerNanos.remove(pointerId)
+        setConnectedStarForPointer(pointerId, -1)
+        clearPointerSlot(pointerId)
     }
 
     private fun shouldRateLimitPointer(pointerId: Long): Boolean {
-        val now = System.nanoTime()
-        val last = pointerLastTriggerNanos[pointerId] ?: 0L
+        val now = clock.getNanos()
+        val slot = getOrCreatePointerSlot(pointerId)
+        val last = pointerLastNanosSlots[slot]
         if (now - last < POINTER_RATE_LIMIT_NANOS) {
             return true
         }
-        pointerLastTriggerNanos[pointerId] = now
+        pointerLastNanosSlots[slot] = now
         return false
+    }
+
+    private fun getOrCreatePointerSlot(pointerId: Long): Int {
+        for (i in 0 until MAX_POINTER_SLOTS) {
+            if (pointerIdSlots[i] == pointerId) return i
+        }
+        for (i in 0 until MAX_POINTER_SLOTS) {
+            if (pointerIdSlots[i] == -1L) {
+                pointerIdSlots[i] = pointerId
+                return i
+            }
+        }
+        return 0
+    }
+
+    private fun clearPointerSlot(pointerId: Long) {
+        for (i in 0 until MAX_POINTER_SLOTS) {
+            if (pointerIdSlots[i] == pointerId) {
+                pointerIdSlots[i] = -1L
+                pointerLastNanosSlots[i] = 0L
+                lastConnectedStarSlots[i] = -1
+                break
+            }
+        }
+    }
+
+    private fun getConnectedStarForPointer(pointerId: Long): Int {
+        val slot = getOrCreatePointerSlot(pointerId)
+        return lastConnectedStarSlots[slot]
+    }
+
+    private fun setConnectedStarForPointer(pointerId: Long, starId: Int) {
+        val slot = getOrCreatePointerSlot(pointerId)
+        lastConnectedStarSlots[slot] = starId
     }
 
     private fun handleAnimalTouch(pos: Offset, normX: Float) {
         val hitRadius = minOf(canvasWidth, canvasHeight) *
-            (if (ageMode == AgeMode.INFANT_6_12M) 0.18f else 0.14f)
+            (if (ageMode == AgeMode.INFANT_6_12M) 0.22f else 0.16f)
 
         var hitAnimal: AnimalActor? = null
         for (animal in animals) {
@@ -354,7 +411,7 @@ class GameSimulation(
             hitAnimal.isLooping = !hitAnimal.isLooping
             hitAnimal.scaleVelocity = 6.5f
             hitAnimal.beatPulse = 1f
-            audioEngine.playFrequency(
+            notePlayer.playFrequency(
                 freqHz = hitAnimal.species.baseFreq,
                 timbre = hitAnimal.species.timbre,
                 volume = 0.42f,
@@ -373,19 +430,18 @@ class GameSimulation(
             )
             announceWord(hitAnimal.species.displayName)
         } else {
-            audioEngine.playPentatonicAt(normX, SynthTimbre.MARIMBA, 0.28f, 0.45f)
+            notePlayer.playPentatonicAt(normX, defaultTimbre, 0.28f, 0.45f)
         }
     }
 
     private fun handleRainTouch(pos: Offset, normX: Float, isDrag: Boolean) {
         var poppedDrop: Raindrop? = null
-        val iter = raindrops.iterator()
-        while (iter.hasNext()) {
-            val drop = iter.next()
-            val extraMargin = if (ageMode == AgeMode.INFANT_6_12M) 42f else 28f
+        for (drop in raindrops) {
+            if (!drop.active) continue
+            val extraMargin = if (ageMode == AgeMode.INFANT_6_12M) 48f else 32f
             if (hypot(pos.x - drop.x, pos.y - drop.y) <= drop.radius + extraMargin) {
                 poppedDrop = drop
-                iter.remove()
+                drop.active = false
                 break
             }
         }
@@ -406,22 +462,24 @@ class GameSimulation(
             sproutFlowerAt(poppedDrop.x, poppedDrop.colorType, playSound = true)
             announceWord(poppedDrop.colorType.label)
         } else if (!isDrag) {
-            audioEngine.playPentatonicAt(normX, SynthTimbre.KALIMBA, 0.25f, 0.4f)
+            notePlayer.playPentatonicAt(normX, defaultTimbre, 0.25f, 0.4f)
         }
     }
 
     private fun sproutFlowerAt(x: Float, colorType: DropColor, playSound: Boolean) {
-        if (flowers.size >= 16) {
-            flowers.removeAt(0)
+        for (f in flowers) {
+            if (!f.active) {
+                f.reset(x, colorType)
+                break
+            }
         }
-        flowers.add(Flower(x = x, colorType = colorType))
         if (playSound) {
-            audioEngine.playFrequency(colorType.freqHz * 1.5f, SynthTimbre.MARIMBA, 0.36f, 0.5f)
+            notePlayer.playFrequency(colorType.freqHz * 1.5f, SynthTimbre.MARIMBA, 0.36f, 0.5f)
         }
     }
 
     private fun handlePeekABooTouch(pos: Offset, normX: Float) {
-        val hitRadius = minOf(canvasWidth, canvasHeight) * 0.16f
+        val hitRadius = minOf(canvasWidth, canvasHeight) * 0.18f
         var touchedSpot: HidingSpot? = null
 
         for (spot in hidingSpots) {
@@ -439,8 +497,8 @@ class GameSimulation(
             touchedSpot.wigglePhase = 0.8f
             val idx = hidingSpots.indexOf(touchedSpot)
             val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[idx + 2]
-            audioEngine.playFrequency(baseFreq, SynthTimbre.KALIMBA, 0.38f, 0.55f)
-            audioEngine.playFrequency(baseFreq * 1.5f, SynthTimbre.MUSIC_BOX, 0.30f, 0.65f)
+            notePlayer.playFrequency(baseFreq, SynthTimbre.KALIMBA, 0.38f, 0.55f)
+            notePlayer.playFrequency(baseFreq * 1.5f, SynthTimbre.MUSIC_BOX, 0.30f, 0.65f)
 
             val col = if (ageMode == AgeMode.INFANT_6_12M) {
                 touchedSpot.type.hcAccent
@@ -455,7 +513,7 @@ class GameSimulation(
             )
             announceWord("Peek-a-boo, ${touchedSpot.type.critterName}!")
         } else {
-            audioEngine.playPentatonicAt(normX, SynthTimbre.SOFT_KNOCK, 0.26f, 0.25f)
+            notePlayer.playPentatonicAt(normX, SynthTimbre.SOFT_KNOCK, 0.26f, 0.25f)
         }
     }
 
@@ -475,25 +533,29 @@ class GameSimulation(
             )
         }
 
-        val starHitRadius = minOf(canvasWidth, canvasHeight) * 0.10f
+        val starHitRadius = minOf(canvasWidth, canvasHeight) * 0.12f
         for (star in stars) {
             val sx = star.normX * canvasWidth
             val sy = star.normY * canvasHeight
             if (hypot(pos.x - sx, pos.y - sy) <= starHitRadius) {
-                val prevId = lastConnectedStarByPointer[pointerId]
+                val prevId = getConnectedStarForPointer(pointerId)
                 if (prevId != star.id) {
                     star.litAmount = 1f
-                    lastConnectedStarByPointer[pointerId] = star.id
+                    setConnectedStarForPointer(pointerId, star.id)
                     val noteIdx = star.id % BabyAudioEngine.PENTATONIC_FREQS.size
-                    audioEngine.playFrequency(
+                    notePlayer.playFrequency(
                         BabyAudioEngine.PENTATONIC_FREQS[noteIdx],
                         SynthTimbre.MUSIC_BOX,
                         0.34f,
                         1.1f
                     )
-                    if (prevId != null) {
-                        constellationEdges.add(ConstellationEdge(prevId, star.id, 1f))
-                        if (constellationEdges.size > 24) constellationEdges.removeAt(0)
+                    if (prevId != -1) {
+                        for (edge in constellationEdges) {
+                            if (!edge.active) {
+                                edge.reset(prevId, star.id)
+                                break
+                            }
+                        }
                     }
                 }
                 return
@@ -501,7 +563,7 @@ class GameSimulation(
         }
 
         if (isInitialTap) {
-            audioEngine.playPentatonicAt(normX, SynthTimbre.MUSIC_BOX, 0.24f, 0.9f)
+            notePlayer.playPentatonicAt(normX, SynthTimbre.MUSIC_BOX, 0.24f, 0.9f)
         }
     }
 

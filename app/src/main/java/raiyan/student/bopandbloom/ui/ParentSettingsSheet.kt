@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ fun ParentSettingsSheet(
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
     isScreenPinned: Boolean,
+    showPinningGuidance: Boolean,
     onSelectWorld: (WorldType) -> Unit,
     onSelectAgeMode: (AgeMode) -> Unit,
     onSelectTimbre: (SynthTimbre) -> Unit,
@@ -268,6 +268,15 @@ fun ParentSettingsSheet(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Pin Screen for Baby (Prevent Accidental Exit)")
                 }
+            }
+
+            if (showPinningGuidance && !isScreenPinned) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Screen Pinning is disabled in Android settings. To lock the screen, open Android Settings > Security > App Pinning and turn it ON.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))

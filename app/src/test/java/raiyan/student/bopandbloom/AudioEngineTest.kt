@@ -1,19 +1,19 @@
 package raiyan.student.bopandbloom
 
-import raiyan.student.bopandbloom.audio.BabyAudioEngine
 import raiyan.student.bopandbloom.audio.SPSCEventRingBuffer
+import raiyan.student.bopandbloom.audio.SynthCore
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.tanh
+import kotlin.math.abs
 
 class AudioEngineTest {
 
     @Test
     fun testPentatonicFrequencyTable() {
-        val freqs = BabyAudioEngine.PENTATONIC_FREQS
+        val freqs = SynthCore.PENTATONIC_FREQS
         assertEquals(10, freqs.size)
         assertEquals(261.63f, freqs[0], 0.01f) // C4
         assertEquals(440.00f, freqs[4], 0.01f) // A4
@@ -22,7 +22,7 @@ class AudioEngineTest {
 
     @Test
     fun testPositionToNoteMapping() {
-        val freqs = BabyAudioEngine.PENTATONIC_FREQS
+        val freqs = SynthCore.PENTATONIC_FREQS
         val count = freqs.size
 
         // 0.0 -> index 0 (261.63 Hz)
@@ -62,14 +62,14 @@ class AudioEngineTest {
 
     @Test
     fun testSoftLimiterOutputBounds() {
-        val ceiling = BabyAudioEngine.MAX_PEAK_CEILING
+        val ceiling = SynthCore.MAX_PEAK_CEILING
 
         // Test extreme input values (e.g. 16 maxed voices producing raw amplitude 16.0f)
         val extremeInputs = floatArrayOf(0f, 0.5f, 1.0f, 5.0f, 16.0f, 100.0f, -50.0f)
 
         for (input in extremeInputs) {
-            val limited = tanh(input * 1.35f) * ceiling
-            assertTrue("Limited output $limited must be <= $ceiling", kotlin.math.abs(limited) <= ceiling)
+            val limited = kotlin.math.tanh(input * 1.35f) * ceiling
+            assertTrue("Limited output $limited must be <= $ceiling", abs(limited) <= ceiling)
             assertFalse("Output cannot be NaN", limited.isNaN())
             assertFalse("Output cannot be Infinite", limited.isInfinite())
         }

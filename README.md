@@ -1,30 +1,33 @@
 # Bop & Bloom 🎵🌸
 
-**Bop & Bloom** is a sensory musical learning game for babies aged 6 to 24 months, built with Jetpack Compose (Material 3), Kotlin Coroutines, and a low-latency PCM audio engine.
+**Bop & Bloom** is an architectural sensory musical learning game for babies aged 6 to 24 months, built with Jetpack Compose (Material 3), Kotlin Coroutines, and a low-latency PCM DSP audio engine.
 
 ---
 
 ## 🏗 Architecture Overview
 
-- **`audio/`**: `BabyAudioEngine` implementing a lock-free Single-Producer Single-Consumer (SPSC) ring buffer, preallocated 16-voice PCM synthesizer, `tanh` soft limiter (peak ≤ 0.78), audio focus management, and headphone unplug broadcast listeners.
-- **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech (pitch = 1.15f, speechRate = 0.88f), audio ducking, and visual word pill fallbacks.
-- **`engine/`**: `GameSimulation` providing pure Kotlin game physics, preallocated object pools for particles and ripples, pointer rate-limiting (max 15 Hz per pointer), session wind-down timer, and auto-rotating worlds.
-- **`model/`**: Immutable state data classes and domain enums (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`).
-- **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences) and `GameViewModel` exposing state via `StateFlow` surviving screen rotation and process death.
-- **`ui/`**: `GameCanvasScreen`, `WorldRenderers`, `ParentSettingsSheet`, and `WindDownScreen` using custom Compose vector graphics at 60+ fps.
+- **`audio/`**:
+  - `SynthCore`: Pure Kotlin offline DSP engine handling 16-voice synthesis, attack/release envelopes, 5 ms voice-stealing fade-outs, sample-accurate beat clock, and `tanh` soft limiting (peak ceiling ≤ 0.78).
+  - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
+  - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
+- **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech (pitch = 1.15f, speechRate = 0.88f), speech audio ducking, and visual word pill fallbacks when TTS is missing.
+- **`engine/`**: `GameSimulation` pure Kotlin engine using abstractions (`NotePlayer`, `WordSpeaker`, `GameClock`), preallocated object pools (`TouchRipple`, `SplashParticle`, `Raindrop`, `Flower`, `ConstellationEdge`), 15 Hz pointer rate-limiting, session wind-down timer (`SessionPhase`), and auto-rotating worlds.
+- **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`).
+- **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences) and `GameViewModel` managing state survival across configuration changes and process death.
+- **`ui/`**: `GameCanvasScreen`, `WorldRenderers`, `ParentSettingsSheet`, `ParentGateConfirmationDialog`, and `WindDownScreen` using adaptive Compose vector graphics.
 
 ---
 
 ## 🚀 Building & Running
 
 ### Requirements
-- Android Studio Ladybug (or newer)
+- Android Studio Ladybug or newer
 - JDK 17
-- Android SDK 37 (compileSdk 37, targetSdk 36, minSdk 26)
+- Android SDK 37 (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`)
 
 ### Gradle Commands
 ```bash
-# Run unit tests
+# Run unit tests (SynthCore, SPSCQueue, GameSimulation, Photosensitivity)
 ./gradlew testDebugUnitTest
 
 # Assemble Debug APK
@@ -35,30 +38,34 @@
 
 # Run Lint checks
 ./gradlew lintDebug
+
+# Run Compose UI Tests on connected emulator/device
+./gradlew connectedDebugAndroidTest
 ```
 
 ---
 
 ## 📱 Manual QA Checklist for Physical Device Verification
 
-1. **Audio Latency & Polyphony Feel**:
+1. **Audio Latency & 16-Voice Polyphony Feel**:
    - Tap screen rapidly with multiple fingers. Verify note response latency is immediate (< 20 ms feel).
-   - Verify that tapping up to 16 notes simultaneously never distorts or clips (soft limiter keeps peak <= 0.78).
+   - Verify that triggering up to 16 notes simultaneously never distorts or clips (soft limiter keeps peak <= 0.78).
 
-2. **10-Finger Palm & Mash Test**:
-   - Rest full palm on screen while tapping with other hand. Verify that pointer rate-limiting prevents audio engine flooding.
-   - Verify zero frame drops or GC stutter during 60 fps play.
+2. **10-Finger Mash Test with Zero Clicks**:
+   - Mash the screen with 10 fingers continuously. Verify smooth voice stealing with 5 ms fade-outs and no pop/click transients.
 
-3. **Parent Gate Lock Pill**:
-   - Hold lock pill in top-right corner continuously for 3.0 seconds. Verify progress ring fills and haptic feedback triggers Parent Controls sheet.
-   - Tap elsewhere on the canvas simultaneously and verify secondary touches do not interrupt or reset the parent gate.
+3. **Resting Palm on Lock Pill (Must NOT Open)**:
+   - Rest an open palm or multiple fingers flat on the top-right lock pill. Verify that multi-touch or movement > 12 dp cancels the gate hold and does NOT open parent controls.
+   - Verify that completing a single-finger 3.0s hold displays the 1-2-3 adult confirmation prompt before settings open.
 
 4. **Screen Pinning (App Pinning)**:
-   - Tap "Pin Screen for Baby" in Parent Settings. Confirm system lock task activates.
-   - Verify system home/back gestures cannot leave the app until unpinned via Parent Controls sheet.
+   - Tap "Pin Screen for Baby" in Parent Settings. If enabled in system settings, confirm app is locked. If disabled, verify persistent in-app guidance appears inside Parent Settings.
 
-5. **Text-to-Speech Fallback**:
-   - Turn off device internet or disable TTS engine. Verify that Peek-a-Boo and vocabulary modes display floating word pills smoothly without crashing.
+5. **Text-to-Speech Engine Missing / Disabled**:
+   - Disable TTS in Android settings. Verify Peek-a-Boo Grove and vocabulary banners display floating word pills smoothly without crashing.
 
-6. **Audio Focus & Headphone Unplugging**:
-   - Play music from external app or unplug headphones while app is playing. Verify volume ducks/pauses gracefully without crashing.
+6. **Headphone Unplugging**:
+   - Unplug headphones while playing. Verify volume ducks gently via route gain without overwriting the parent's customized master volume setting.
+
+7. **Phone Call Interruption**:
+   - Receive an incoming phone call while app is playing. Verify audio focus loss pauses audio rendering immediately, and regaining focus resumes playback cleanly.

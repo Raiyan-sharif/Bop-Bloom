@@ -27,20 +27,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.model.WorldType
-import kotlinx.coroutines.delay
+import kotlin.math.hypot
 
 @Composable
 fun GameCanvasScreen(
@@ -51,9 +56,15 @@ fun GameCanvasScreen(
     onOpenParentSettings: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
     var frameTick by remember { mutableLongStateOf(0L) }
     var isHoldingGate by remember { mutableStateOf(false) }
     var gateProgress by remember { mutableFloatStateOf(0f) }
+    var showAdultConfirmation by remember { mutableStateOf(false) }
+    var pillBoundsInWindow by remember { mutableStateOf(Rect.Zero) }
+
+    val maxMovePx = with(density) { 12.dp.toPx() }
 
     // Intercept back gesture during play so babies cannot exit accidentally
     BackHandler(enabled = !isParentSettingsOpen && !simulation.isWindDownComplete) {
@@ -72,7 +83,7 @@ fun GameCanvasScreen(
         }
     }
 
-    // 3.0-second continuous hold timer for the Parent Gate
+    // 3.0-second continuous single-pointer hold timer for the Parent Gate
     LaunchedEffect(isHoldingGate) {
         if (isHoldingGate) {
             val stepMs = 30L
@@ -87,7 +98,7 @@ fun GameCanvasScreen(
                 isHoldingGate = false
                 gateProgress = 0f
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onOpenParentSettings()
+                showAdultConfirmation = true
             }
         } else {
             gateProgress = 0f
@@ -107,17 +118,17 @@ fun GameCanvasScreen(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(simulation) {
+                .pointerInput(simulation, pillBoundsInWindow) {
                     val activePointers = mutableSetOf<PointerId>()
                     awaitEachGesture {
                         while (true) {
                             val event = awaitPointerEvent()
                             for (change in event.changes) {
-                                // Exclude top-right corner parent gate hit box from main game touches
-                                val isTopRightCorner = change.position.x >= size.width - 240.dp.toPx() &&
-                                    change.position.y <= 100.dp.toPx()
+                                // Only swallow touch if it lands inside actual pill bounds
+                                val isInsidePill = pillBoundsInWindow != Rect.Zero &&
+                                    pillBoundsInWindow.contains(change.position)
 
-                                if (!isTopRightCorner) {
+                                if (!isInsidePill) {
                                     if (change.pressed) {
                                         if (activePointers.add(change.id)) {
                                             simulation.onPointerDown(change.id.value, change.position)
@@ -145,11 +156,14 @@ fun GameCanvasScreen(
             renderGameWorld(simulation)
         }
 
-        // Isolated Parent Gate lock pill in top-right corner
+        // Parent Gate lock pill with strict single-pointer hold & movement validation
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(16.dp)
+                .onGloballyPositioned { coordinates ->
+                    pillBoundsInWindow = coordinates.boundsInWindow()
+                }
                 .background(
                     color = Color.Black.copy(alpha = 0.35f),
                     shape = RoundedCornerShape(28.dp)
@@ -157,15 +171,43 @@ fun GameCanvasScreen(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitPointerEvent()
-                        if (down.changes.any { it.pressed }) {
+                        val pressedPointers = down.changes.filter { it.pressed }
+
+                        // Exactly one pointer required inside pill to initiate hold
+                        if (pressedPointers.size == 1) {
+                            val primaryChange = pressedPointers.first()
+                            val startPos = primaryChange.position
+                            val primaryId = primaryChange.id
                             isHoldingGate = true
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                if (ev.changes.none { it.pressed }) {
+
+                            while (isHoldingGate) {
+                                val event = awaitPointerEvent()
+                                val currentPressed = event.changes.filter { it.pressed }
+
+                                // Any second pointer anywhere on screen or release cancels gate hold
+                                if (currentPressed.size != 1) {
+                                    isHoldingGate = false
+                                    break
+                                }
+
+                                val currentChange = currentPressed.first()
+                                if (currentChange.id != primaryId) {
+                                    isHoldingGate = false
+                                    break
+                                }
+
+                                // Movement > 12 dp resets gate hold
+                                val moveDist = hypot(
+                                    currentChange.position.x - startPos.x,
+                                    currentChange.position.y - startPos.y
+                                )
+                                if (moveDist > maxMovePx) {
                                     isHoldingGate = false
                                     break
                                 }
                             }
+                        } else {
+                            isHoldingGate = false
                         }
                     }
                 }
@@ -200,6 +242,19 @@ fun GameCanvasScreen(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+
+        // Adult Confirmation Step
+        if (showAdultConfirmation) {
+            ParentGateConfirmationDialog(
+                onConfirmed = {
+                    showAdultConfirmation = false
+                    onOpenParentSettings()
+                },
+                onDismiss = {
+                    showAdultConfirmation = false
+                }
+            )
         }
     }
 }

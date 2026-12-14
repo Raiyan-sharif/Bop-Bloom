@@ -1,47 +1,55 @@
-# Task Execution Plan - Bop & Bloom
+# Master Plan - Bop & Bloom Implementation & Verification
 
-- [x] **Task 1: Dependencies & Catalog Configuration**
-  - Add `androidx.datastore:datastore-preferences` to catalog & build file.
-  - Add testing dependencies (`kotlinx-coroutines-test`, Compose UI testing libraries).
-  - Verify SDK versions (`compileSdk 37`, `targetSdk 36`, `minSdk 26`).
+- [x] **Task 1: Pure DSP Core (`SynthCore.kt`) & Offline Audio Tests (Defects A2, A3, A4, A5)**
+  - Implement pure Kotlin `SynthCore` with offline `render(mixBuffer, frames)` method.
+  - Implement sample-accurate beat clock counting inside `SynthCore` publishing to `AtomicInteger`.
+  - Implement 16-voice allocation with 5 ms attack ramp, release envelopes, and 5 ms voice-stealing fade out.
+  - Implement `tanh` peak limiter capped strictly at ≤ 0.78 full scale with NaN/Inf safety.
+  - Implement SPSC queue fix: drop new event on full without writing `tail`.
+  - Separate `masterVolume` from `focusGain`, `routeGain`, and `speechGain`.
+  - Add unit tests in `SynthCoreTest.kt` verifying 16 maxed voices for 5s, peak ≤ 0.78, no NaN/Inf, no click transients, and beat clock step alignment ±1 sample.
+  - Add `SPSCQueueTest.kt` concurrent stress test (1M events across 2 threads).
 
-- [x] **Task 2: Lock-Free Real-Time Audio Engine (`audio/`)**
-  - Implement `SPSCEventRingBuffer.kt` for lock-free UI-to-audio-thread command passing.
-  - Refactor `BabyAudioEngine.kt` to eliminate locks (`synchronized`) inside the render thread.
-  - Preallocate 16 voices with ≥2 ms attack ramps and release envelopes.
-  - Implement voice stealing with fast fade-outs.
-  - Implement `tanh` soft limiter capped strictly at 0.78 peak ceiling.
-  - Implement Audio Focus manager (`AUDIOFOCUS_GAIN`, ducking/pause on focus loss) and `BecomingNoisyReceiver` (headphone unplugging).
-  - Integrate speech audio ducking.
+- [x] **Task 2: Refactor `BabyAudioEngine.kt` (Defects A2, A4, C6)**
+  - Wrap `SynthCore` inside `BabyAudioEngine`.
+  - Connect `AtomicInteger` beat step counter for UI thread polling.
+  - Handle audio focus gain/loss (pause on permanent loss, resume on gain) and `ACTION_AUDIO_BECOMING_NOISY` using `routeGain`.
+  - Ensure `start()`, `stop()`, and `shutdown()` are safe for multi-call lifecycle safety.
 
-- [x] **Task 3: Child-Paced Speech Engine (`speech/`)**
-  - Refactor `BabySpeechManager.kt` for async TTS init with visual pill fallback.
-  - Implement pitch (1.15f), speech rate (0.88f), audio ducking integration, and clean shutdown.
+- [x] **Task 3: Simulation Interfaces, Fakes & GameSimulation Refactoring (Defects A1, C1, C2, C5)**
+  - Define interfaces: `NotePlayer`, `WordSpeaker`, `GameClock`.
+  - Refactor `GameSimulation` to accept interfaces.
+  - Wire `defaultTimbre` preference into free-tap notes across all worlds.
+  - Expose `SessionPhase` (`PLAYING`, `WINDING_DOWN`, `COMPLETED`) via Compose state so `WindDownScreen` recomposes reliably.
+  - Eliminate primitive boxing and allocation churn (use primitive arrays/pools).
+  - Rewrite `GameSimulationTest.kt` using test fakes (`FakeNotePlayer`, `FakeWordSpeaker`, `FakeGameClock`) to test real simulation logic.
 
-- [x] **Task 4: Pure Kotlin Simulation & Object Pools (`engine/` & `model/`)**
-  - Refactor `GameSimulation.kt` for pure Kotlin unit-testability.
-  - Implement preallocated object pools for `TouchRipple` and `SplashParticle` to eliminate frame GC allocations.
-  - Implement pointer rate-limiting (max 15 Hz per `PointerId`) to handle resting palms.
-  - Implement Session Wind-Down Timer (5m, 10m, 15m) with gradual slowdown, screen dimming, and "All Done" transition.
-  - Implement optional auto-rotate world timer.
+- [x] **Task 4: Child-Safe Parent Gate & Touch Targets (Defects B1, B2, B3, B5)**
+  - Implement single-pointer Parent Gate hold tracker: requires 1 pointer in pill bounds moving < 12 dp over 3.0s; multi-touch or movement > 12 dp resets hold.
+  - Add adult confirmation step ("Tap targets 1, 2, 3 in sequence") before opening Parent Settings.
+  - Remove hardcoded top-right dead zone in `GameCanvasScreen`.
+  - Convert raw pixel sizes to `dp` and enforce touch targets ≥ 96 dp in Infant 6–12M mode.
+  - Add photosensitivity unit test asserting animation & oscillation rates < 3.0 Hz.
 
-- [x] **Task 5: DataStore & ViewModel (`settings/`)**
-  - Implement `UserPreferencesRepository.kt` with DataStore Preferences.
-  - Implement `GameViewModel.kt` exposing state via `StateFlow` surviving configuration changes & process death.
+- [x] **Task 5: Speech Engine & Cleanups (Defects C3, C4, C7, B4)**
+  - Delete `audio/BabySpeechManager.kt` typealias file and legacy test stubs.
+  - Update `MainActivity.kt` to use `BopAndBloomTheme(ageMode = ...)` instead of `lightColorScheme()`.
+  - Add neutral branded splash screen during DataStore initial preference load to prevent settings flash.
+  - Re-check `isScreenPinned()` on `onResume` and after lock task calls; display in-app parent guidance when pinning fails.
 
-- [x] **Task 6: Multi-Touch, Responsive Renderers & Parent Controls (`ui/`)**
-  - Update `GameCanvasScreen.kt`: 10+ multi-touch pointer tracking, single frame clock (`withFrameNanos`), isolated 3.0s Parent Gate lock pill, `BackHandler` intercepting back gestures during play, and scoped `FLAG_KEEP_SCREEN_ON`.
-  - Update `WorldRenderers.kt`: High contrast (≥96 dp touch targets) and pastel modes, photosensitivity compliance (no strobe > 3 Hz), responsive landscape & portrait rendering.
-  - Implement `WindDownScreen.kt` for session completion.
-  - Update `ParentSettingsSheet.kt`: World, age mode, instrument, volume, timer, auto-rotate, screen pin/unpin (`startLockTask()` / `stopLockTask()`).
+- [x] **Task 6: ViewModel Architecture & Application Scope (Defects C6, A1)**
+  - Store `GameSimulation`, `BabyAudioEngine`, and `BabySpeechManager` in `GameViewModel` / application scope so state survives configuration changes and screen rotation.
+  - Expose `SessionPhase` and `KeepScreenOn` via `StateFlow` so `FLAG_KEEP_SCREEN_ON` clears when paused or in settings/wind-down.
 
-- [x] **Task 7: Comprehensive Unit & UI Tests**
-  - Unit tests: pentatonic frequencies, position-to-note mapping, limiter output bounds (≤0.78, no NaN/Inf), lock-free ring buffer, voice stealing, beat clock, parent gate timing, world simulation.
-  - Compose UI tests: 3.0s parent gate hold, back handler consumption, age mode theme toggle.
+- [x] **Task 7: Build, Catalog, Baseline Profile & Keep Rules (Defects D1, D2, D3, D4)**
+  - Verify dependency versions in `libs.versions.toml` with compileSdk 37.
+  - Add `androidx.profileinstaller` dependency to `app/build.gradle.kts`.
+  - Add R8 keep rules for enums (`valueOf`), Compose, and TTS callbacks.
+  - Verify manifest permissions (zero permissions, `allowBackup="true"`). Ensure landscape & portrait adaptive layouts work.
 
-- [x] **Task 8: Baseline Profile & Release Build Verification**
-  - Add `app/src/main/baseline-prof.txt` rules.
-  - Run `./gradlew clean assembleDebug assembleRelease lintDebug testDebugUnitTest` and verify zero errors.
+- [x] **Task 8: Compose UI Tests & Full Build Verification (Defects B1, A1)**
+  - Add Compose UI tests in `GameUiTest.kt` for: 3.0s single hold opening confirmation, 2.9s release resetting, 2-pointer hold failing, dragging finger failing, back button consumption during play, age mode theme toggle, and wind-down screen appearance.
+  - Run `./gradlew clean assembleDebug assembleRelease lintDebug testDebugUnitTest`.
 
-- [x] **Task 9: Documentation & Verification Finalization**
-  - Finalize `README.md`, `AUDIT.md`, `PLAN.md`, and `DECISIONS.md`.
+- [x] **Task 9: Final Documentation & Verification Report**
+  - Update `README.md`, `AUDIT.md`, `PLAN.md`, and `DECISIONS.md`.
