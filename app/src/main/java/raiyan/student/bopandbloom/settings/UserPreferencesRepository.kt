@@ -24,7 +24,8 @@ data class UserPreferencesState(
     val isMuted: Boolean = false,
     val sessionTimerMinutes: Int = 0,
     val isAutoRotateEnabled: Boolean = false,
-    val defaultTimbre: SynthTimbre = SynthTimbre.MARIMBA
+    val defaultTimbre: SynthTimbre = SynthTimbre.MARIMBA,
+    val isHalalModeEnabled: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -37,6 +38,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SESSION_TIMER_MINUTES = intPreferencesKey("session_timer_minutes")
         val IS_AUTO_ROTATE_ENABLED = booleanPreferencesKey("is_auto_rotate_enabled")
         val DEFAULT_TIMBRE = stringPreferencesKey("default_timbre")
+        val IS_HALAL_MODE_ENABLED = booleanPreferencesKey("is_halal_mode_enabled")
     }
 
     val userPreferencesFlow: Flow<UserPreferencesState> = context.dataStore.data
@@ -52,7 +54,8 @@ class UserPreferencesRepository(private val context: Context) {
                 isMuted = prefs[Keys.IS_MUTED] ?: false,
                 sessionTimerMinutes = prefs[Keys.SESSION_TIMER_MINUTES] ?: 0,
                 isAutoRotateEnabled = prefs[Keys.IS_AUTO_ROTATE_ENABLED] ?: false,
-                defaultTimbre = runCatching { SynthTimbre.valueOf(timbreName) }.getOrDefault(SynthTimbre.MARIMBA)
+                defaultTimbre = runCatching { SynthTimbre.valueOf(timbreName) }.getOrDefault(SynthTimbre.MARIMBA),
+                isHalalModeEnabled = prefs[Keys.IS_HALAL_MODE_ENABLED] ?: false
             )
         }
 
@@ -95,6 +98,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDefaultTimbre(timbre: SynthTimbre) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DEFAULT_TIMBRE] = timbre.name
+        }
+    }
+
+    suspend fun setHalalModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.IS_HALAL_MODE_ENABLED] = enabled
         }
     }
 }

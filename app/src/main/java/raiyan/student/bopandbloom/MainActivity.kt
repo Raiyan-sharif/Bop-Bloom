@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             selectedTimbre = prefs.defaultTimbre,
                             masterVolume = prefs.masterVolume,
                             isMuted = prefs.isMuted,
+                            isHalalModeEnabled = prefs.isHalalModeEnabled,
                             sessionTimerMinutes = prefs.sessionTimerMinutes,
                             isAutoRotateEnabled = prefs.isAutoRotateEnabled,
                             isScreenPinned = isPinnedState,
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
                             onSelectTimbre = { timbre -> viewModel.selectDefaultTimbre(timbre) },
                             onVolumeChange = { vol -> viewModel.setMasterVolume(vol) },
                             onMuteToggle = { muted -> viewModel.toggleMute(muted) },
+                            onToggleHalalMode = { enabled -> viewModel.toggleHalalMode(enabled) },
                             onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },
                             onToggleAutoRotate = { enabled -> viewModel.toggleAutoRotate(enabled) },
                             onPinScreenForBaby = {
@@ -151,6 +153,9 @@ class MainActivity : ComponentActivity() {
                                     showPinningGuidance = false
                                 } catch (_: Exception) {
                                 }
+                            },
+                            onExitApp = {
+                                finishAffinity()
                             },
                             onDismiss = { showParentSheet = false }
                         )

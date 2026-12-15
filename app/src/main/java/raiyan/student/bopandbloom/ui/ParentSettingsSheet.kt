@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -45,6 +48,7 @@ fun ParentSettingsSheet(
     selectedTimbre: SynthTimbre,
     masterVolume: Float,
     isMuted: Boolean,
+    isHalalModeEnabled: Boolean,
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
     isScreenPinned: Boolean,
@@ -54,10 +58,12 @@ fun ParentSettingsSheet(
     onSelectTimbre: (SynthTimbre) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onMuteToggle: (Boolean) -> Unit,
+    onToggleHalalMode: (Boolean) -> Unit,
     onSelectSessionTimer: (Int) -> Unit,
     onToggleAutoRotate: (Boolean) -> Unit,
     onPinScreenForBaby: () -> Unit,
     onUnpinScreen: () -> Unit,
+    onExitApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -78,7 +84,7 @@ fun ParentSettingsSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Customize play world, age adaptation, sound, and baby-safe screen pinning.",
+                text = "Customize play world, age adaptation, halal audio mode, sound, and screen locking.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -164,7 +170,37 @@ fun ParentSettingsSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 4. Default Instrument Timbre
+            // 4. Halal Audio Mode Switch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Rounded.Mosque, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Halal Audio Mode",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Restricts audio to natural vocal sounds & soft Duff knock percussions (no wind/horn instruments)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = isHalalModeEnabled,
+                    onCheckedChange = onToggleHalalMode
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 5. Default Instrument Timbre
             Text(
                 text = "Default Instrument Sound",
                 style = MaterialTheme.typography.titleMedium,
@@ -175,19 +211,24 @@ fun ParentSettingsSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val availableTimbres = listOf(
-                    SynthTimbre.MARIMBA,
-                    SynthTimbre.MUSIC_BOX,
-                    SynthTimbre.KALIMBA,
-                    SynthTimbre.SOFT_KNOCK
-                )
+                val availableTimbres = if (isHalalModeEnabled) {
+                    listOf(SynthTimbre.SOFT_KNOCK, SynthTimbre.MARIMBA)
+                } else {
+                    listOf(
+                        SynthTimbre.MARIMBA,
+                        SynthTimbre.MUSIC_BOX,
+                        SynthTimbre.KALIMBA,
+                        SynthTimbre.SOFT_KNOCK
+                    )
+                }
                 availableTimbres.forEach { timbre ->
                     FilterChip(
                         selected = timbre == selectedTimbre,
                         onClick = { onSelectTimbre(timbre) },
                         label = {
                             Text(
-                                timbre.name.replace("_", " ")
+                                if (timbre == SynthTimbre.SOFT_KNOCK && isHalalModeEnabled) "Duff / Soft Knock"
+                                else timbre.name.replace("_", " ")
                                     .lowercase()
                                     .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                             )
@@ -198,7 +239,7 @@ fun ParentSettingsSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 5. Session Timer Options
+            // 6. Session Timer Options
             Text(
                 text = "Session Play Timer",
                 style = MaterialTheme.typography.titleMedium,
@@ -217,7 +258,7 @@ fun ParentSettingsSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 6. Volume & Mute
+            // 7. Volume & Mute
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +290,7 @@ fun ParentSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 7. Baby-Safe Screen Pinning
+            // 8. Baby-Safe Screen Pinning
             if (isScreenPinned) {
                 OutlinedButton(
                     onClick = onUnpinScreen,
@@ -277,6 +318,21 @@ fun ParentSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 9. Close / Exit Game Button
+            OutlinedButton(
+                onClick = onExitApp,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(imageVector = Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Exit Game")
             }
 
             Spacer(modifier = Modifier.height(24.dp))

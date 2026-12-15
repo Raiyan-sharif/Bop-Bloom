@@ -42,6 +42,7 @@ class GameSimulation(
 
     var ageMode: AgeMode by mutableStateOf(AgeMode.TODDLER_12_24M)
     var defaultTimbre: SynthTimbre by mutableStateOf(SynthTimbre.MARIMBA)
+    var isHalalModeEnabled: Boolean by mutableStateOf(false)
 
     var canvasWidth: Float = 1920f
     var canvasHeight: Float = 1080f
@@ -139,6 +140,16 @@ class GameSimulation(
         sessionPhase = SessionPhase.PLAYING
     }
 
+    fun getResolvedTimbre(requestedTimbre: SynthTimbre): SynthTimbre {
+        if (!isHalalModeEnabled) return requestedTimbre
+        return when (requestedTimbre) {
+            SynthTimbre.SOFT_KNOCK -> SynthTimbre.SOFT_KNOCK
+            SynthTimbre.MARIMBA -> SynthTimbre.MARIMBA
+            SynthTimbre.ANIMAL_MEOW, SynthTimbre.ANIMAL_CHIRP -> requestedTimbre
+            else -> SynthTimbre.SOFT_KNOCK // Restrict wind/horns/kalimba/music box to Duff / Soft Knock
+        }
+    }
+
     fun getAnimalHitRadiusPx(): Float {
         val baseRadius = minOf(canvasWidth, canvasHeight) * (if (ageMode == AgeMode.INFANT_6_12M) 0.22f else 0.16f)
         val minInfantTargetRadiusPx = 48f * density
@@ -211,7 +222,7 @@ class GameSimulation(
                         if (animal.isLooping && stepToProcess in animal.species.loopSteps) {
                             notePlayer.playFrequency(
                                 freqHz = animal.species.baseFreq,
-                                timbre = animal.species.timbre,
+                                timbre = getResolvedTimbre(animal.species.timbre),
                                 volume = 0.26f,
                                 durationSeconds = 0.36f
                             )
@@ -338,7 +349,7 @@ class GameSimulation(
                 val chosen = closedSpots[Random.nextInt(closedSpots.size)]
                 chosen.isKnocking = true
                 chosen.wigglePhase = 1f
-                notePlayer.playFrequency(392.00f, SynthTimbre.SOFT_KNOCK, 0.30f, 0.18f)
+                notePlayer.playFrequency(392.00f, getResolvedTimbre(SynthTimbre.SOFT_KNOCK), 0.30f, 0.18f)
             }
         }
 
@@ -529,7 +540,7 @@ class GameSimulation(
             hitAnimal.beatPulse = 1f
             notePlayer.playFrequency(
                 freqHz = hitAnimal.species.baseFreq,
-                timbre = hitAnimal.species.timbre,
+                timbre = getResolvedTimbre(hitAnimal.species.timbre),
                 volume = 0.42f,
                 durationSeconds = 0.55f
             )
@@ -546,7 +557,7 @@ class GameSimulation(
             )
             announceWord(hitAnimal.species.displayName)
         } else {
-            notePlayer.playPentatonicAt(normX, defaultTimbre, 0.28f, 0.45f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(defaultTimbre), 0.28f, 0.45f)
         }
     }
 
@@ -578,7 +589,7 @@ class GameSimulation(
             sproutFlowerAt(poppedDrop.x, poppedDrop.colorType, playSound = true)
             announceWord(poppedDrop.colorType.label)
         } else if (!isDrag) {
-            notePlayer.playPentatonicAt(normX, defaultTimbre, 0.25f, 0.4f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(defaultTimbre), 0.25f, 0.4f)
         }
     }
 
@@ -590,7 +601,7 @@ class GameSimulation(
             }
         }
         if (playSound) {
-            notePlayer.playFrequency(colorType.freqHz * 1.5f, SynthTimbre.MARIMBA, 0.36f, 0.5f)
+            notePlayer.playFrequency(colorType.freqHz * 1.5f, getResolvedTimbre(SynthTimbre.MARIMBA), 0.36f, 0.5f)
         }
     }
 
@@ -613,8 +624,8 @@ class GameSimulation(
             touchedSpot.wigglePhase = 0.8f
             val idx = hidingSpots.indexOf(touchedSpot)
             val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[idx + 2]
-            notePlayer.playFrequency(baseFreq, SynthTimbre.KALIMBA, 0.38f, 0.55f)
-            notePlayer.playFrequency(baseFreq * 1.5f, SynthTimbre.MUSIC_BOX, 0.30f, 0.65f)
+            notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.KALIMBA), 0.38f, 0.55f)
+            notePlayer.playFrequency(baseFreq * 1.5f, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.30f, 0.65f)
 
             val col = if (ageMode == AgeMode.INFANT_6_12M) {
                 touchedSpot.type.hcAccent
@@ -629,7 +640,7 @@ class GameSimulation(
             )
             announceWord("Peek-a-boo, ${touchedSpot.type.critterName}!")
         } else {
-            notePlayer.playPentatonicAt(normX, SynthTimbre.SOFT_KNOCK, 0.26f, 0.25f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.SOFT_KNOCK), 0.26f, 0.25f)
         }
     }
 
@@ -661,7 +672,7 @@ class GameSimulation(
                     val noteIdx = star.id % BabyAudioEngine.PENTATONIC_FREQS.size
                     notePlayer.playFrequency(
                         BabyAudioEngine.PENTATONIC_FREQS[noteIdx],
-                        SynthTimbre.MUSIC_BOX,
+                        getResolvedTimbre(SynthTimbre.MUSIC_BOX),
                         0.34f,
                         1.1f
                     )
@@ -679,7 +690,7 @@ class GameSimulation(
         }
 
         if (isInitialTap) {
-            notePlayer.playPentatonicAt(normX, SynthTimbre.MUSIC_BOX, 0.24f, 0.9f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.24f, 0.9f)
         }
     }
 
@@ -698,8 +709,8 @@ class GameSimulation(
 
         if (hitShape != null) {
             hitShape.bloomProgress = 1f
-            notePlayer.playFrequency(hitShape.type.freqHz, SynthTimbre.KALIMBA, 0.38f, 0.65f)
-            notePlayer.playFrequency(hitShape.type.freqHz * 1.5f, SynthTimbre.MUSIC_BOX, 0.28f, 0.75f)
+            notePlayer.playFrequency(hitShape.type.freqHz, getResolvedTimbre(SynthTimbre.KALIMBA), 0.38f, 0.65f)
+            notePlayer.playFrequency(hitShape.type.freqHz * 1.5f, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.28f, 0.75f)
 
             val col = if (ageMode == AgeMode.INFANT_6_12M) hitShape.type.hcColor else hitShape.type.pastelColor
             spawnParticleBurst(
@@ -710,7 +721,7 @@ class GameSimulation(
             )
             announceWord(hitShape.type.displayName)
         } else {
-            notePlayer.playPentatonicAt(normX, SynthTimbre.KALIMBA, 0.26f, 0.4f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.KALIMBA), 0.26f, 0.4f)
         }
     }
 
@@ -740,10 +751,10 @@ class GameSimulation(
             val numIdx = (poppedBubble.number - 1).coerceIn(0, 4)
             val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[numIdx * 2 % BabyAudioEngine.PENTATONIC_FREQS.size]
 
-            notePlayer.playFrequency(baseFreq, SynthTimbre.MUSIC_BOX, 0.38f, 0.6f)
+            notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
             announceWord("${numberNames[numIdx]}!")
         } else if (!isDrag) {
-            notePlayer.playPentatonicAt(normX, SynthTimbre.MUSIC_BOX, 0.24f, 0.45f)
+            notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.24f, 0.45f)
         }
     }
 

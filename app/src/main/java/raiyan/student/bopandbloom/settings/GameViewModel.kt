@@ -49,6 +49,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 simulation.defaultTimbre = prefs.defaultTimbre
                 simulation.sessionTimerMinutes = prefs.sessionTimerMinutes
                 simulation.isAutoRotateEnabled = prefs.isAutoRotateEnabled
+                simulation.isHalalModeEnabled = prefs.isHalalModeEnabled
 
                 audioEngine.masterVolume = prefs.masterVolume
                 audioEngine.isMuted = prefs.isMuted
@@ -98,6 +99,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun selectDefaultTimbre(timbre: SynthTimbre) {
         viewModelScope.launch {
             repository.setDefaultTimbre(timbre)
+        }
+    }
+
+    fun toggleHalalMode(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setHalalModeEnabled(enabled)
         }
     }
 

@@ -67,6 +67,17 @@ class GameSimulationTest {
     }
 
     @Test
+    fun testHalalAudioModeRemapsWindAndHornsToSoftDuffKnock() {
+        simulation.isHalalModeEnabled = true
+
+        assertEquals(SynthTimbre.SOFT_KNOCK, simulation.getResolvedTimbre(SynthTimbre.ANIMAL_HORN))
+        assertEquals(SynthTimbre.SOFT_KNOCK, simulation.getResolvedTimbre(SynthTimbre.KALIMBA))
+        assertEquals(SynthTimbre.SOFT_KNOCK, simulation.getResolvedTimbre(SynthTimbre.MUSIC_BOX))
+        assertEquals(SynthTimbre.SOFT_KNOCK, simulation.getResolvedTimbre(SynthTimbre.SOFT_KNOCK))
+        assertEquals(SynthTimbre.MARIMBA, simulation.getResolvedTimbre(SynthTimbre.MARIMBA))
+    }
+
+    @Test
     fun testMultiStepBeatClockProcessingWithWrapAround() {
         simulation.worldType = WorldType.ANIMAL_CHOIR
 
