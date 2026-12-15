@@ -218,8 +218,8 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
                 synthCore.focusGain = 0.35f
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                // Clear any notes queued in the ring buffer while audio focus was lost/paused
-                synthCore.clearQueue()
+                // Request audio thread to safely drain any pending notes accumulated while focus was lost/paused
+                synthCore.drainRequested = true
                 synthCore.focusGain = 1.0f
                 if (isRunning && audioTrack != null && audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
                     try {

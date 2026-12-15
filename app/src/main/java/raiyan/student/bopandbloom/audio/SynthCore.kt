@@ -5,7 +5,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tanh
 
@@ -18,7 +17,7 @@ import kotlin.math.tanh
  * 2. Zero lock primitives (no synchronized / Mutex).
  * 3. SPSC lock-free note queue.
  * 4. Sample-accurate beat clock.
- * 5. Attack & release envelopes + 12 ms voice stealing fade-out with pending note queues.
+ * 5. Attack & release envelopes + 20 ms equal-power voice stealing fade-out with pending note queues.
  * 6. Hard peak ceiling strictly <= 0.78 full scale.
  */
 class SynthCore(val sampleRate: Int = 48000) {
@@ -39,8 +38,9 @@ class SynthCore(val sampleRate: Int = 48000) {
 
         const val MAX_VOICES = 16
         private const val TWO_PI = (2.0 * PI).toFloat()
+        private const val HALF_PI = (PI / 2.0).toFloat()
         const val MAX_PEAK_CEILING = 0.78f
-        private const val STEAL_FADE_SECONDS = 0.012f // 12 ms smooth fade out on stolen voice
+        private const val STEAL_FADE_SECONDS = 0.020f // 20 ms equal-power fade out on stolen voice
     }
 
     class Voice {
@@ -94,6 +94,10 @@ class SynthCore(val sampleRate: Int = 48000) {
     val eventRingBuffer = SPSCEventRingBuffer(64)
     private val reusableEvent = SPSCEventRingBuffer.NoteEvent()
 
+    // Flag set by main thread when focus is regained; audio thread drains queue safely
+    @Volatile
+    var drainRequested: Boolean = false
+
     // Counter tracking total started notes for verification
     val startedNotesCounter = AtomicInteger(0)
 
@@ -132,20 +136,19 @@ class SynthCore(val sampleRate: Int = 48000) {
     }
 
     /**
-     * Clear all pending note events from queue (used on audio focus regain to prevent burst).
-     */
-    fun clearQueue() {
-        val dummy = SPSCEventRingBuffer.NoteEvent()
-        while (eventRingBuffer.poll(dummy)) {
-            // Drain queue
-        }
-    }
-
-    /**
      * Offline render method. Fills [mixBuffer] with [chunkFrames] of audio.
      */
     fun render(mixBuffer: FloatArray, chunkFrames: Int) {
         val dt = 1f / sampleRate
+
+        // 0. Safely drain pending note queue on the audio thread if requested (SPSC thread safety)
+        if (drainRequested) {
+            drainRequested = false
+            val dummy = SPSCEventRingBuffer.NoteEvent()
+            while (eventRingBuffer.poll(dummy)) {
+                // Drain queued notes accumulated while paused
+            }
+        }
 
         // 1. Drain pending events from SPSC queue
         while (eventRingBuffer.poll(reusableEvent)) {
@@ -195,7 +198,7 @@ class SynthCore(val sampleRate: Int = 48000) {
             }
 
             // Apply master gain and tanh soft limiter capped strictly at MAX_PEAK_CEILING (0.78f)
-            val raw = frameSum * totalGain * 1.15f
+            val raw = frameSum * totalGain * 0.70f
             val safeRaw = if (raw.isNaN() || raw.isInfinite()) 0f else raw
             val limited = tanh(safeRaw) * MAX_PEAK_CEILING
 
@@ -231,16 +234,17 @@ class SynthCore(val sampleRate: Int = 48000) {
     }
 
     private fun synthesizeSample(v: Voice, dt: Float): Float {
-        // Attack envelope (8 ms smooth ramp to eliminate start clicks)
-        val attackRamp = min(1f, v.ageSeconds / 0.008f)
+        // Equal-power quarter-sine attack envelope (12 ms smooth ramp)
+        val attackProgress = (v.ageSeconds / 0.012f).coerceIn(0f, 1f)
+        val attackRamp = sin(attackProgress * HALF_PI)
 
         // Release envelope (30 ms smooth end release)
         val remainingSec = v.durationSeconds - v.ageSeconds
         val releaseRamp = if (remainingSec < 0.03f) (remainingSec / 0.03f).coerceIn(0f, 1f) else 1f
 
-        // Steal fade envelope (smooth cosine fade-out over 12 ms)
+        // Equal-power quarter-cosine steal fade envelope (20 ms smooth fade-out)
         val stealProgress = (v.stealFadeTime / STEAL_FADE_SECONDS).coerceIn(0f, 1f)
-        val stealFade = if (v.stealing) (0.5f * (1f + cos(stealProgress * PI.toFloat()))) else 1f
+        val stealFade = if (v.stealing) cos(stealProgress * HALF_PI) else 1f
 
         val envelope = attackRamp * releaseRamp * stealFade
         val normProgress = (v.ageSeconds / v.durationSeconds).coerceIn(0f, 1f)
@@ -249,7 +253,7 @@ class SynthCore(val sampleRate: Int = 48000) {
             SynthTimbre.MARIMBA -> {
                 val decay = exp(-5.2f * normProgress)
                 val fund = sin(v.phase)
-                val overtone = 0.28f * sin(v.subPhase) * exp(-14f * normProgress)
+                val overtone = 0.22f * sin(v.subPhase) * exp(-14f * normProgress)
                 v.phase = wrapPhase(v.phase + TWO_PI * v.baseFreq * dt)
                 v.subPhase = wrapPhase(v.subPhase + TWO_PI * (v.baseFreq * 4f) * dt)
                 (fund + overtone) * decay * v.amplitude
