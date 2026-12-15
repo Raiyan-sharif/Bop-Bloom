@@ -32,6 +32,9 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
         WorldType.STARLIGHT_LULLABY -> drawStarlightWorld(sim, isHighContrast)
         WorldType.SHAPE_MATCH -> drawShapeMatchWorld(sim, isHighContrast)
         WorldType.BUBBLE_COUNT -> drawBubbleCountWorld(sim, isHighContrast)
+        WorldType.ENGLISH_ALPHABET,
+        WorldType.BENGALI_ALPHABET,
+        WorldType.ARABIC_ALPHABET -> drawBubbleCountWorld(sim, isHighContrast)
     }
 
     // Universal touch ripples & celebratory particles across all worlds
@@ -526,7 +529,8 @@ private fun DrawScope.drawBubbleCountWorld(sim: GameSimulation, isHC: Boolean) {
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 color = if (isHC) android.graphics.Color.WHITE else android.graphics.Color.DKGRAY
             }
-            canvas.nativeCanvas.drawText(b.number.toString(), bx, by + r * 0.35f, paint)
+            val bubbleText = b.label.ifEmpty { b.number.toString() }
+            canvas.nativeCanvas.drawText(bubbleText, bx, by + r * 0.35f, paint)
         }
     }
 }

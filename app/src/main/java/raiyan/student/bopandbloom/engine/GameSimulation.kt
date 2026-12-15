@@ -38,6 +38,12 @@ class GameSimulation(
             activeBannerWord = ""
             bannerAlpha = 0f
             autoRotateTimer = 0f
+            bubbleSpawnTimer = 0f
+            currentBubbleNumber = 1
+            currentAlphabetIndex = 0
+            for (bubble in bubbles) {
+                bubble.active = false
+            }
         }
 
     var ageMode: AgeMode by mutableStateOf(AgeMode.TODDLER_12_24M)
@@ -106,6 +112,20 @@ class GameSimulation(
     }
     private var bubbleSpawnTimer = 0f
     private var currentBubbleNumber = 1
+    private var currentAlphabetIndex = 0
+    private val englishAlphabet = ('A'..'Z').map(Char::toString)
+    private val bengaliAlphabet = listOf(
+        "অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও", "ঔ",
+        "ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ",
+        "ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন",
+        "প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ", "স", "হ",
+        "ড়", "ঢ়", "য়", "ৎ", "ং", "ঃ", "ঁ"
+    )
+    private val arabicAlphabet = listOf(
+        "ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز",
+        "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك",
+        "ل", "م", "ن", "ه", "و", "ي"
+    )
 
     // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
     private val MAX_POINTER_SLOTS = 32
@@ -279,6 +299,9 @@ class GameSimulation(
             WorldType.STARLIGHT_LULLABY -> updateStarlight(clampedDt)
             WorldType.SHAPE_MATCH -> updateShapeMatch(clampedDt)
             WorldType.BUBBLE_COUNT -> updateBubbleCount(clampedDt)
+            WorldType.ENGLISH_ALPHABET,
+            WorldType.BENGALI_ALPHABET,
+            WorldType.ARABIC_ALPHABET -> updateBubbleCount(clampedDt)
         }
     }
 
@@ -402,6 +425,12 @@ class GameSimulation(
             bubbleSpawnTimer = if (ageMode == AgeMode.INFANT_6_12M) 1.2f else 0.85f
             val margin = canvasWidth * 0.12f
             val rad = if (ageMode == AgeMode.INFANT_6_12M) 56f * density else 46f * density
+            val alphabet = when (worldType) {
+                WorldType.ENGLISH_ALPHABET -> englishAlphabet
+                WorldType.BENGALI_ALPHABET -> bengaliAlphabet
+                WorldType.ARABIC_ALPHABET -> arabicAlphabet
+                else -> null
+            }
 
             for (b in bubbles) {
                 if (!b.active) {
@@ -409,16 +438,18 @@ class GameSimulation(
                         Color(0xFF9BF6FF), Color(0xFFFFADAD), Color(0xFFFFD6A5),
                         Color(0xFFCAFFBF), Color(0xFFBDB2FF)
                     ).random()
-                    b.reset(
-                        px = Random.nextFloat() * (canvasWidth - margin * 2f) + margin,
-                        py = canvasHeight * 0.95f,
-                        rad = rad,
-                        spdY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.12f else 0.16f),
-                        num = currentBubbleNumber,
-                        col = bubbleColor,
-                        wobble = Random.nextFloat() * 6.28f
-                    )
-                    currentBubbleNumber = if (currentBubbleNumber >= 5) 1 else currentBubbleNumber + 1
+                    val px = Random.nextFloat() * (canvasWidth - margin * 2f) + margin
+                    val py = canvasHeight * 0.95f
+                    val spdY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.12f else 0.16f)
+                    val wobble = Random.nextFloat() * 6.28f
+                    if (alphabet != null) {
+                        val index = currentAlphabetIndex % alphabet.size
+                        b.resetLabel(px, py, rad, spdY, index + 1, alphabet[index], bubbleColor, wobble)
+                        currentAlphabetIndex = (index + 1) % alphabet.size
+                    } else {
+                        b.reset(px, py, rad, spdY, currentBubbleNumber, bubbleColor, wobble)
+                        currentBubbleNumber = if (currentBubbleNumber >= 5) 1 else currentBubbleNumber + 1
+                    }
                     break
                 }
             }
@@ -451,6 +482,9 @@ class GameSimulation(
             }
             WorldType.SHAPE_MATCH -> handleShapeTouch(position, normX)
             WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = false)
+            WorldType.ENGLISH_ALPHABET,
+            WorldType.BENGALI_ALPHABET,
+            WorldType.ARABIC_ALPHABET -> handleBubbleTouch(position, normX, isDrag = false)
         }
     }
 
@@ -463,6 +497,9 @@ class GameSimulation(
             WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = true)
             WorldType.STARLIGHT_LULLABY -> handleStarlightTouch(pointerId, position, normX, isInitialTap = false)
             WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = true)
+            WorldType.ENGLISH_ALPHABET,
+            WorldType.BENGALI_ALPHABET,
+            WorldType.ARABIC_ALPHABET -> handleBubbleTouch(position, normX, isDrag = true)
             else -> {
                 if (Random.nextFloat() < 0.25f) {
                     spawnParticleBurst(position, pickRippleColor(), count = 1, speed = 70f)
@@ -747,12 +784,26 @@ class GameSimulation(
                 speed = 220f
             )
 
-            val numberNames = arrayOf("One", "Two", "Three", "Four", "Five")
-            val numIdx = (poppedBubble.number - 1).coerceIn(0, 4)
+            val isAlphabetWorld = worldType in setOf(
+                WorldType.ENGLISH_ALPHABET,
+                WorldType.BENGALI_ALPHABET,
+                WorldType.ARABIC_ALPHABET
+            )
+            val numIdx = if (isAlphabetWorld) {
+                (poppedBubble.number - 1).coerceAtLeast(0)
+            } else {
+                (poppedBubble.number - 1).coerceIn(0, 4)
+            }
             val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[numIdx * 2 % BabyAudioEngine.PENTATONIC_FREQS.size]
 
             notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
-            announceWord("${numberNames[numIdx]}!")
+            if (isAlphabetWorld) {
+                announceWord(poppedBubble.label)
+            } else {
+                val numberNames = arrayOf("One", "Two", "Three", "Four", "Five")
+                val numIdxForName = (poppedBubble.number - 1).coerceIn(0, 4)
+                announceWord("${numberNames[numIdxForName]}!")
+            }
         } else if (!isDrag) {
             notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.24f, 0.45f)
         }

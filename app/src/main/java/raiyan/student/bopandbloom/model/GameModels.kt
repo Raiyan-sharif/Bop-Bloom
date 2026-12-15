@@ -9,7 +9,28 @@ enum class WorldType(val title: String, val subtitle: String) {
     PEEK_A_BOO("Peek-a-Boo Grove", "Tap wiggling hiding spots to discover friends"),
     STARLIGHT_LULLABY("Starlight Lullaby", "Trace glowing constellations at a calm 60 BPM"),
     SHAPE_MATCH("Shape & Pattern Bloom", "Tap glowing shapes to bloom & learn shape names"),
-    BUBBLE_COUNT("Bubble Pop & Count", "Pop floating bubbles to count 1-2-3-4-5 with chimes")
+    BUBBLE_COUNT("Bubble Pop & Count", "Pop floating bubbles to count the digits 0 to 9 with chimes"),
+    ENGLISH_ALPHABET("English Alphabet", "Pop every bubble to learn A to Z"),
+    BENGALI_ALPHABET("Bengali Alphabet", "Pop every bubble to hear the Bengali letters in a native voice"),
+    ARABIC_ALPHABET("Arabic Alphabet", "Pop every bubble to hear the Arabic letter names in a native voice");
+
+    val isAlphabet: Boolean
+        get() = this == ENGLISH_ALPHABET || this == BENGALI_ALPHABET || this == ARABIC_ALPHABET
+
+    val isBubbleWorld: Boolean
+        get() = this == BUBBLE_COUNT || isAlphabet
+
+    /** Preferred TTS locales for this world's words, best first. */
+    val speechLanguageTags: List<String>
+        get() = when (this) {
+            BENGALI_ALPHABET -> listOf("bn-BD", "bn-IN", "bn")
+            ARABIC_ALPHABET -> listOf("ar-SA", "ar", "ar-EG")
+            else -> listOf("en-US")
+        }
+
+    /** True when the world needs a non-English voice to sound right. */
+    val needsNativeVoice: Boolean
+        get() = this == BENGALI_ALPHABET || this == ARABIC_ALPHABET
 }
 
 enum class AgeMode(val label: String, val description: String) {
@@ -221,7 +242,8 @@ class BubbleActor(
     var speedY: Float,
     var number: Int,
     var wobblePhase: Float,
-    var color: Color
+    var color: Color,
+    var label: String = ""
 ) {
     var active: Boolean = true
 
@@ -232,8 +254,14 @@ class BubbleActor(
         radius = rad
         speedY = spdY
         number = num
+        label = num.toString()
         color = col
         wobblePhase = wobble
+    }
+
+    fun resetLabel(px: Float, py: Float, rad: Float, spdY: Float, num: Int, text: String, col: Color, wobble: Float) {
+        reset(px, py, rad, spdY, num, col, wobble)
+        label = text
     }
 }
 
