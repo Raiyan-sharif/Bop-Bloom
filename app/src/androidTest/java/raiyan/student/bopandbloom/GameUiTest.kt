@@ -62,6 +62,7 @@ class GameUiTest {
 
     @Test
     fun verifyGameCanvasSetsSimulationDensityToDeviceDensity() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
         var deviceDensity = 0f
 
@@ -78,7 +79,7 @@ class GameUiTest {
             }
         }
 
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100)
         assertEquals(deviceDensity, sim.density, 0.01f)
     }
 
@@ -109,6 +110,7 @@ class GameUiTest {
 
     @Test
     fun verifyGameCanvasSwitchesToWindDownWhenSessionCompletes() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -124,13 +126,14 @@ class GameUiTest {
         }
 
         sim.sessionPhase = SessionPhase.COMPLETED
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100)
 
         composeTestRule.onNodeWithText("All Done Playing!").assertIsDisplayed()
     }
 
     @Test
     fun verifyParentGateHold3SecondsOpensConfirmationDialog() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -144,8 +147,6 @@ class GameUiTest {
                 )
             }
         }
-
-        composeTestRule.mainClock.autoAdvance = false
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
@@ -166,6 +167,7 @@ class GameUiTest {
 
     @Test
     fun verifyParentGateReleaseAt2900msResetsWithoutOpeningDialog() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -179,8 +181,6 @@ class GameUiTest {
                 )
             }
         }
-
-        composeTestRule.mainClock.autoAdvance = false
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
@@ -200,6 +200,7 @@ class GameUiTest {
 
     @Test
     fun verifyParentGateDrag20dpFailsAndResetsHold() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -213,8 +214,6 @@ class GameUiTest {
                 )
             }
         }
-
-        composeTestRule.mainClock.autoAdvance = false
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
@@ -235,6 +234,7 @@ class GameUiTest {
 
     @Test
     fun verifyParentGateTwoPointerHoldFailsAndResetsHold() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -248,8 +248,6 @@ class GameUiTest {
                 )
             }
         }
-
-        composeTestRule.mainClock.autoAdvance = false
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings")
             .performTouchInput {
@@ -271,6 +269,7 @@ class GameUiTest {
 
     @Test
     fun verifyBackGestureConsumedDuringPlay() {
+        composeTestRule.mainClock.autoAdvance = false
         val sim = GameSimulation(UiTestNotePlayer(), UiTestWordSpeaker(), UiTestGameClock())
 
         composeTestRule.setContent {
@@ -286,7 +285,7 @@ class GameUiTest {
         }
 
         Espresso.pressBackUnconditionally()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100)
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings").assertIsDisplayed()
     }
