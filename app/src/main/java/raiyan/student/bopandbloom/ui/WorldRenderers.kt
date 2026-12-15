@@ -30,6 +30,8 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
         WorldType.COLOR_RAIN -> drawColorRainWorld(sim, isHighContrast)
         WorldType.PEEK_A_BOO -> drawPeekABooWorld(sim, isHighContrast)
         WorldType.STARLIGHT_LULLABY -> drawStarlightWorld(sim, isHighContrast)
+        WorldType.SHAPE_MATCH -> drawShapeMatchWorld(sim, isHighContrast)
+        WorldType.BUBBLE_COUNT -> drawBubbleCountWorld(sim, isHighContrast)
     }
 
     // Universal touch ripples & celebratory particles across all worlds
@@ -54,7 +56,7 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
         )
     }
 
-    // Floating spoken vocabulary banner (12-24m mode & Peek-a-Boo)
+    // Floating spoken vocabulary banner (12-24m mode & Peek-a-Boo & Shapes & Bubbles)
     if (sim.bannerAlpha > 0.02f && sim.activeBannerWord.isNotEmpty()) {
         drawWordPill(sim.activeBannerWord, sim.bannerAlpha, isHighContrast)
     }
@@ -386,8 +388,150 @@ private fun DrawScope.drawStarlightWorld(sim: GameSimulation, isHC: Boolean) {
     }
 }
 
+private fun DrawScope.drawShapeMatchWorld(sim: GameSimulation, isHC: Boolean) {
+    val w = size.width
+    val h = size.height
+    val d = sim.density
+
+    if (isHC) {
+        drawRect(Color(0xFF0F172A))
+    } else {
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFF3E8FF), Color(0xFFE0E7FF)))
+        )
+    }
+
+    val baseRadius = sim.getShapeHitRadiusPx() * 0.75f
+
+    for (s in sim.shapes) {
+        val cx = s.normX * w
+        val cy = s.normY * h
+        val primary = if (isHC) s.type.hcColor else s.type.pastelColor
+        val pulse = 1f + 0.06f * sin(s.pulsePhase) + s.bloomProgress * 0.25f
+
+        if (s.bloomProgress > 0.01f) {
+            drawCircle(
+                color = primary.copy(alpha = s.bloomProgress * 0.6f),
+                radius = baseRadius * (1.3f + s.bloomProgress * 0.4f),
+                center = Offset(cx, cy),
+                style = Stroke(width = 8f * d)
+            )
+        }
+
+        scale(scale = pulse, pivot = Offset(cx, cy)) {
+            drawShapeObject(s.type, Offset(cx, cy), baseRadius, primary, isHC, d)
+        }
+    }
+}
+
+private fun DrawScope.drawShapeObject(
+    type: ShapeType,
+    center: Offset,
+    r: Float,
+    color: Color,
+    isHC: Boolean,
+    density: Float
+) {
+    val strokeW = if (isHC) 7f * density else 4f * density
+    val outlineColor = if (isHC) Color.White else Color(0xFF334155)
+
+    when (type) {
+        ShapeType.CIRCLE -> {
+            drawCircle(color = color, radius = r, center = center)
+            drawCircle(color = outlineColor, radius = r, center = center, style = Stroke(width = strokeW))
+        }
+        ShapeType.TRIANGLE -> {
+            val triPath = Path().apply {
+                moveTo(center.x, center.y - r * 1.15f)
+                lineTo(center.x + r * 1.1f, center.y + r * 0.85f)
+                lineTo(center.x - r * 1.1f, center.y + r * 0.85f)
+                close()
+            }
+            drawPath(triPath, color)
+            drawPath(triPath, outlineColor, style = Stroke(width = strokeW))
+        }
+        ShapeType.SQUARE -> {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(center.x - r * 0.85f, center.y - r * 0.85f),
+                size = Size(r * 1.7f, r * 1.7f),
+                cornerRadius = CornerRadius(24f * density, 24f * density)
+            )
+            drawRoundRect(
+                color = outlineColor,
+                topLeft = Offset(center.x - r * 0.85f, center.y - r * 0.85f),
+                size = Size(r * 1.7f, r * 1.7f),
+                cornerRadius = CornerRadius(24f * density, 24f * density),
+                style = Stroke(width = strokeW)
+            )
+        }
+        ShapeType.STAR -> {
+            val starPath = Path().apply {
+                val outerR = r * 1.15f
+                val innerR = r * 0.52f
+                for (i in 0 until 10) {
+                    val angle = (i * 36f - 90f) * (PI.toFloat() / 180f)
+                    val radius = if (i % 2 == 0) outerR else innerR
+                    val px = center.x + cos(angle) * radius
+                    val py = center.y + sin(angle) * radius
+                    if (i == 0) moveTo(px, py) else lineTo(px, py)
+                }
+                close()
+            }
+            drawPath(starPath, color)
+            drawPath(starPath, outlineColor, style = Stroke(width = strokeW))
+        }
+    }
+}
+
+private fun DrawScope.drawBubbleCountWorld(sim: GameSimulation, isHC: Boolean) {
+    val d = sim.density
+
+    if (isHC) {
+        drawRect(Color(0xFF020617))
+    } else {
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFF0F9FF)))
+        )
+    }
+
+    for (b in sim.bubbles) {
+        if (!b.active) continue
+        val bx = b.x + sin(b.wobblePhase) * 10f * d
+        val by = b.y
+        val r = b.radius
+
+        drawCircle(
+            color = b.color.copy(alpha = if (isHC) 0.35f else 0.25f),
+            radius = r,
+            center = Offset(bx, by)
+        )
+        drawCircle(
+            color = if (isHC) Color.White else b.color,
+            radius = r,
+            center = Offset(bx, by),
+            style = Stroke(width = if (isHC) 6f * d else 4f * d)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.6f),
+            radius = r * 0.22f,
+            center = Offset(bx - r * 0.38f, by - r * 0.38f)
+        )
+
+        drawIntoCanvas { canvas ->
+            val paint = Paint().apply {
+                isAntiAlias = true
+                textAlign = Paint.Align.CENTER
+                textSize = r * 1.05f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                color = if (isHC) android.graphics.Color.WHITE else android.graphics.Color.DKGRAY
+            }
+            canvas.nativeCanvas.drawText(b.number.toString(), bx, by + r * 0.35f, paint)
+        }
+    }
+}
+
 private fun DrawScope.drawWordPill(word: String, alpha: Float, isHC: Boolean) {
-    val d = if (size.width > 0) size.width / 1920f else 1f
     val pillW = (word.length * 34f + 120f).coerceIn(240f, size.width * 0.75f)
     val pillH = 92f
     val left = (size.width - pillW) * 0.5f

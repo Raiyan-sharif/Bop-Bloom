@@ -7,7 +7,9 @@ enum class WorldType(val title: String, val subtitle: String) {
     ANIMAL_CHOIR("Animal Choir", "Tap animals to build a joyful musical band"),
     COLOR_RAIN("Color Rain", "Catch falling raindrops to grow colorful flowers"),
     PEEK_A_BOO("Peek-a-Boo Grove", "Tap wiggling hiding spots to discover friends"),
-    STARLIGHT_LULLABY("Starlight Lullaby", "Trace glowing constellations at a calm 60 BPM")
+    STARLIGHT_LULLABY("Starlight Lullaby", "Trace glowing constellations at a calm 60 BPM"),
+    SHAPE_MATCH("Shape & Pattern Bloom", "Tap glowing shapes to bloom & learn shape names"),
+    BUBBLE_COUNT("Bubble Pop & Count", "Pop floating bubbles to count 1-2-3-4-5 with chimes")
 }
 
 enum class AgeMode(val label: String, val description: String) {
@@ -189,6 +191,49 @@ class ConstellationEdge(
         fromId = fId
         toId = tId
         alpha = 1f
+    }
+}
+
+enum class ShapeType(
+    val displayName: String,
+    val pastelColor: Color,
+    val hcColor: Color,
+    val freqHz: Float
+) {
+    CIRCLE("Circle", Color(0xFFFF8FA3), Color(0xFFFF1744), 261.63f),
+    TRIANGLE("Triangle", Color(0xFF80ED99), Color(0xFF00E676), 329.63f),
+    SQUARE("Square", Color(0xFF72EFDD), Color(0xFF00E5FF), 392.00f),
+    STAR("Star", Color(0xFFFFD166), Color(0xFFFFEA00), 523.25f)
+}
+
+class ShapeActor(
+    val type: ShapeType,
+    val normX: Float,
+    val normY: Float,
+    var bloomProgress: Float = 0f,
+    var pulsePhase: Float = 0f
+)
+
+class BubbleActor(
+    var x: Float,
+    var y: Float,
+    var radius: Float,
+    var speedY: Float,
+    var number: Int,
+    var wobblePhase: Float,
+    var color: Color
+) {
+    var active: Boolean = true
+
+    fun reset(px: Float, py: Float, rad: Float, spdY: Float, num: Int, col: Color, wobble: Float) {
+        active = true
+        x = px
+        y = py
+        radius = rad
+        speedY = spdY
+        number = num
+        color = col
+        wobblePhase = wobble
     }
 }
 

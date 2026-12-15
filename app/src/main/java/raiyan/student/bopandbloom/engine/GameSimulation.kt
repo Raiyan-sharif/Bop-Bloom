@@ -22,7 +22,7 @@ enum class SessionPhase {
 }
 
 /**
- * 60+ fps frame-rate-independent simulation engine managing all four play worlds.
+ * 60+ fps frame-rate-independent simulation engine managing all six play worlds.
  * Decoupled via [NotePlayer], [WordSpeaker], and [GameClock] interfaces for 100% unit testability.
  */
 class GameSimulation(
@@ -91,6 +91,21 @@ class GameSimulation(
         ConstellationEdge(0, 0, 0f).apply { active = false }
     }
 
+    // World 5: Shape & Pattern Bloom
+    val shapes = listOf(
+        ShapeActor(ShapeType.CIRCLE, 0.20f, 0.50f),
+        ShapeActor(ShapeType.TRIANGLE, 0.40f, 0.50f),
+        ShapeActor(ShapeType.SQUARE, 0.60f, 0.50f),
+        ShapeActor(ShapeType.STAR, 0.80f, 0.50f)
+    )
+
+    // World 6: Bubble Pop & Count
+    val bubbles = Array(12) {
+        BubbleActor(0f, 0f, 48f, 180f, 1, 0f, Color.White).apply { active = false }
+    }
+    private var bubbleSpawnTimer = 0f
+    private var currentBubbleNumber = 1
+
     // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
     private val MAX_POINTER_SLOTS = 32
     private val pointerIdSlots = LongArray(MAX_POINTER_SLOTS) { -1L }
@@ -146,6 +161,18 @@ class GameSimulation(
         val baseRadius = minOf(canvasWidth, canvasHeight) * 0.12f
         val minInfantTargetRadiusPx = 48f * density
         return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseRadius, minInfantTargetRadiusPx) else baseRadius
+    }
+
+    fun getShapeHitRadiusPx(): Float {
+        val baseRadius = minOf(canvasWidth, canvasHeight) * 0.16f
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseRadius, minInfantTargetRadiusPx) else baseRadius
+    }
+
+    fun getBubbleHitMarginPx(): Float {
+        val baseMargin = if (ageMode == AgeMode.INFANT_6_12M) 48f * density else 32f * density
+        val minInfantTargetRadiusPx = 48f * density
+        return if (ageMode == AgeMode.INFANT_6_12M) maxOf(baseMargin, minInfantTargetRadiusPx) else baseMargin
     }
 
     fun update(dt: Float) {
@@ -239,6 +266,8 @@ class GameSimulation(
             WorldType.COLOR_RAIN -> updateColorRain(clampedDt)
             WorldType.PEEK_A_BOO -> updatePeekABoo(clampedDt)
             WorldType.STARLIGHT_LULLABY -> updateStarlight(clampedDt)
+            WorldType.SHAPE_MATCH -> updateShapeMatch(clampedDt)
+            WorldType.BUBBLE_COUNT -> updateBubbleCount(clampedDt)
         }
     }
 
@@ -342,6 +371,58 @@ class GameSimulation(
         }
     }
 
+    private fun updateShapeMatch(dt: Float) {
+        for (s in shapes) {
+            s.pulsePhase += dt * 2.0f // Photosensitivity safe pulse (< 2.5 Hz)
+            if (s.bloomProgress > 0f) {
+                s.bloomProgress = (s.bloomProgress - dt * 1.2f).coerceAtLeast(0f)
+            }
+        }
+    }
+
+    private fun updateBubbleCount(dt: Float) {
+        bubbleSpawnTimer -= dt
+        var activeCount = 0
+        for (b in bubbles) {
+            if (b.active) activeCount++
+        }
+
+        if (bubbleSpawnTimer <= 0f && activeCount < 8) {
+            bubbleSpawnTimer = if (ageMode == AgeMode.INFANT_6_12M) 1.2f else 0.85f
+            val margin = canvasWidth * 0.12f
+            val rad = if (ageMode == AgeMode.INFANT_6_12M) 56f * density else 46f * density
+
+            for (b in bubbles) {
+                if (!b.active) {
+                    val bubbleColor = listOf(
+                        Color(0xFF9BF6FF), Color(0xFFFFADAD), Color(0xFFFFD6A5),
+                        Color(0xFFCAFFBF), Color(0xFFBDB2FF)
+                    ).random()
+                    b.reset(
+                        px = Random.nextFloat() * (canvasWidth - margin * 2f) + margin,
+                        py = canvasHeight * 0.95f,
+                        rad = rad,
+                        spdY = canvasHeight * (if (ageMode == AgeMode.INFANT_6_12M) 0.12f else 0.16f),
+                        num = currentBubbleNumber,
+                        col = bubbleColor,
+                        wobble = Random.nextFloat() * 6.28f
+                    )
+                    currentBubbleNumber = if (currentBubbleNumber >= 5) 1 else currentBubbleNumber + 1
+                    break
+                }
+            }
+        }
+
+        for (b in bubbles) {
+            if (!b.active) continue
+            b.y -= b.speedY * dt
+            b.wobblePhase += dt * 2.0f // Photosensitivity safe wobble (< 2.5 Hz)
+            if (b.y <= -b.radius * 2f) {
+                b.active = false
+            }
+        }
+    }
+
     fun onPointerDown(pointerId: Long, position: Offset) {
         if (sessionPhase == SessionPhase.COMPLETED) return
         if (shouldRateLimitPointer(pointerId)) return
@@ -357,6 +438,8 @@ class GameSimulation(
                 setConnectedStarForPointer(pointerId, -1)
                 handleStarlightTouch(pointerId, position, normX, isInitialTap = true)
             }
+            WorldType.SHAPE_MATCH -> handleShapeTouch(position, normX)
+            WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = false)
         }
     }
 
@@ -368,6 +451,7 @@ class GameSimulation(
         when (worldType) {
             WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = true)
             WorldType.STARLIGHT_LULLABY -> handleStarlightTouch(pointerId, position, normX, isInitialTap = false)
+            WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = true)
             else -> {
                 if (Random.nextFloat() < 0.25f) {
                     spawnParticleBurst(position, pickRippleColor(), count = 1, speed = 70f)
@@ -599,10 +683,74 @@ class GameSimulation(
         }
     }
 
+    private fun handleShapeTouch(pos: Offset, normX: Float) {
+        val hitRadius = getShapeHitRadiusPx()
+        var hitShape: ShapeActor? = null
+
+        for (s in shapes) {
+            val sx = s.normX * canvasWidth
+            val sy = s.normY * canvasHeight
+            if (hypot(pos.x - sx, pos.y - sy) <= hitRadius) {
+                hitShape = s
+                break
+            }
+        }
+
+        if (hitShape != null) {
+            hitShape.bloomProgress = 1f
+            notePlayer.playFrequency(hitShape.type.freqHz, SynthTimbre.KALIMBA, 0.38f, 0.65f)
+            notePlayer.playFrequency(hitShape.type.freqHz * 1.5f, SynthTimbre.MUSIC_BOX, 0.28f, 0.75f)
+
+            val col = if (ageMode == AgeMode.INFANT_6_12M) hitShape.type.hcColor else hitShape.type.pastelColor
+            spawnParticleBurst(
+                Offset(hitShape.normX * canvasWidth, hitShape.normY * canvasHeight),
+                col,
+                count = if (ageMode == AgeMode.INFANT_6_12M) 6 else 12,
+                speed = 220f
+            )
+            announceWord(hitShape.type.displayName)
+        } else {
+            notePlayer.playPentatonicAt(normX, SynthTimbre.KALIMBA, 0.26f, 0.4f)
+        }
+    }
+
+    private fun handleBubbleTouch(pos: Offset, normX: Float, isDrag: Boolean) {
+        var poppedBubble: BubbleActor? = null
+        val margin = getBubbleHitMarginPx()
+
+        for (b in bubbles) {
+            if (!b.active) continue
+            if (hypot(pos.x - b.x, pos.y - b.y) <= b.radius + margin) {
+                poppedBubble = b
+                b.active = false
+                break
+            }
+        }
+
+        if (poppedBubble != null) {
+            spawnRipple(Offset(poppedBubble.x, poppedBubble.y), poppedBubble.color)
+            spawnParticleBurst(
+                Offset(poppedBubble.x, poppedBubble.y),
+                poppedBubble.color,
+                count = if (ageMode == AgeMode.INFANT_6_12M) 6 else 10,
+                speed = 220f
+            )
+
+            val numberNames = arrayOf("One", "Two", "Three", "Four", "Five")
+            val numIdx = (poppedBubble.number - 1).coerceIn(0, 4)
+            val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[numIdx * 2 % BabyAudioEngine.PENTATONIC_FREQS.size]
+
+            notePlayer.playFrequency(baseFreq, SynthTimbre.MUSIC_BOX, 0.38f, 0.6f)
+            announceWord("${numberNames[numIdx]}!")
+        } else if (!isDrag) {
+            notePlayer.playPentatonicAt(normX, SynthTimbre.MUSIC_BOX, 0.24f, 0.45f)
+        }
+    }
+
     private fun announceWord(word: String) {
         activeBannerWord = word
         bannerAlpha = 1f
-        if (ageMode == AgeMode.TODDLER_12_24M || worldType == WorldType.PEEK_A_BOO) {
+        if (ageMode == AgeMode.TODDLER_12_24M || worldType in setOf(WorldType.PEEK_A_BOO, WorldType.SHAPE_MATCH, WorldType.BUBBLE_COUNT)) {
             speechManager.speak(word)
         }
     }

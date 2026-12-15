@@ -1,5 +1,6 @@
 package raiyan.student.bopandbloom
 
+import androidx.compose.ui.graphics.Color
 import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.model.DropColor
 import raiyan.student.bopandbloom.model.WorldType
@@ -66,5 +67,30 @@ class PhotosensitivityTest {
 
         assertTrue("Peek-a-Boo wiggle Hz $peekWiggleHz must be > 0.0 Hz (active measurement)", peekWiggleHz > 0.1f)
         assertTrue("Peek-a-Boo wiggle Hz $peekWiggleHz must be < 3.0 Hz (photosensitivity safe)", peekWiggleHz < 3.0f)
+
+        // 4. World: Shape Match (Shape pulse phase)
+        sim.worldType = WorldType.SHAPE_MATCH
+        val initialShapePulse = sim.shapes[0].pulsePhase
+
+        repeat(steps) { sim.update(dt) }
+
+        val shapePulseDelta = sim.shapes[0].pulsePhase - initialShapePulse
+        val shapePulseHz = (shapePulseDelta / totalTime) / (2f * PI.toFloat())
+
+        assertTrue("Shape pulse Hz $shapePulseHz must be > 0.0 Hz (active measurement)", shapePulseHz > 0.1f)
+        assertTrue("Shape pulse Hz $shapePulseHz must be < 3.0 Hz (photosensitivity safe)", shapePulseHz < 3.0f)
+
+        // 5. World: Bubble Count (Bubble wobble phase)
+        sim.worldType = WorldType.BUBBLE_COUNT
+        sim.bubbles[0].reset(500f, 300f, 40f, 100f, 1, Color.Cyan, 0f)
+        val initialBubbleWobble = sim.bubbles[0].wobblePhase
+
+        repeat(steps) { sim.update(dt) }
+
+        val bubbleWobbleDelta = sim.bubbles[0].wobblePhase - initialBubbleWobble
+        val bubbleWobbleHz = (bubbleWobbleDelta / totalTime) / (2f * PI.toFloat())
+
+        assertTrue("Bubble wobble Hz $bubbleWobbleHz must be > 0.0 Hz (active measurement)", bubbleWobbleHz > 0.1f)
+        assertTrue("Bubble wobble Hz $bubbleWobbleHz must be < 3.0 Hz (photosensitivity safe)", bubbleWobbleHz < 3.0f)
     }
 }
