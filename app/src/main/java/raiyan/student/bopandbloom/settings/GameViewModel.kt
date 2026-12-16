@@ -16,6 +16,8 @@ import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.engine.SpeechManagerWordSpeaker
 import raiyan.student.bopandbloom.engine.SystemGameClock
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.Alphabets
+import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 import raiyan.student.bopandbloom.speech.BabySpeechManager
 
@@ -68,6 +70,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 audioEngine.musicVolume = prefs.musicVolume
                 audioEngine.isIslamicMusicEnabled = prefs.isIslamicMusicEnabled
                 speechManager.isMuted = prefs.isMuted
+                speechManager.voiceGender = prefs.voiceGender
 
                 _isDataStoreLoaded.value = true
             }
@@ -138,6 +141,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleHalalMode(enabled: Boolean) {
         viewModelScope.launch {
             repository.setHalalModeEnabled(enabled)
+        }
+    }
+
+    fun selectVoiceGender(gender: VoiceGender) {
+        speechManager.voiceGender = gender
+        // Speak a sample in the current world's language so the parent hears the choice
+        val world = simulation.worldType
+        val sample = if (world.needsNativeVoice) Alphabets.forWorld(world)?.firstOrNull()?.spoken else null
+        speechManager.speak(sample ?: "Hello!", world.speechLanguageTags)
+        viewModelScope.launch {
+            repository.setVoiceGender(gender)
         }
     }
 

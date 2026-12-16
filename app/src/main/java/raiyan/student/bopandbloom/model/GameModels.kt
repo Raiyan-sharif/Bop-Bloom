@@ -38,6 +38,11 @@ enum class AgeMode(val label: String, val description: String) {
     TODDLER_12_24M("12–24 Months", "Pastel worlds, particles & spoken vocabulary")
 }
 
+enum class VoiceGender(val label: String) {
+    FEMALE("Female"),
+    MALE("Male")
+}
+
 enum class AnimalSpecies(
     val displayName: String,
     val baseFreq: Float,

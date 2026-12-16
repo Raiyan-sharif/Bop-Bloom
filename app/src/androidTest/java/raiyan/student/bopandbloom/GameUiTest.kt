@@ -7,10 +7,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,6 +31,7 @@ import raiyan.student.bopandbloom.engine.NotePlayer
 import raiyan.student.bopandbloom.engine.SessionPhase
 import raiyan.student.bopandbloom.engine.WordSpeaker
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 import raiyan.student.bopandbloom.ui.GameCanvasScreen
 import raiyan.student.bopandbloom.ui.ParentGateConfirmationDialog
@@ -291,10 +295,10 @@ class GameUiTest {
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings").assertIsDisplayed()
     }
 
-    @Test
-    fun verifyParentControlsShowsExitAppButtonAtTopAndInvokesExit() {
-        var exitClicked = false
-
+    private fun showParentControls(
+        onExitApp: () -> Unit = {},
+        onSelectVoiceGender: (VoiceGender) -> Unit = {}
+    ) {
         composeTestRule.setContent {
             BopAndBloomTheme {
                 ParentSettingsSheet(
@@ -306,6 +310,7 @@ class GameUiTest {
                     isHalalModeEnabled = false,
                     isIslamicMusicEnabled = false,
                     musicVolume = 0.6f,
+                    selectedVoiceGender = VoiceGender.FEMALE,
                     needsVoiceInstall = false,
                     sessionTimerMinutes = 0,
                     isAutoRotateEnabled = false,
@@ -319,22 +324,39 @@ class GameUiTest {
                     onToggleHalalMode = {},
                     onToggleIslamicMusic = {},
                     onMusicVolumeChange = {},
+                    onSelectVoiceGender = onSelectVoiceGender,
                     onInstallVoice = {},
                     onReplayTutorial = {},
                     onSelectSessionTimer = {},
                     onToggleAutoRotate = {},
                     onPinScreenForBaby = {},
                     onUnpinScreen = {},
-                    onExitApp = { exitClicked = true },
+                    onExitApp = onExitApp,
                     onDismiss = {}
                 )
             }
         }
+    }
+
+    @Test
+    fun verifyParentControlsShowsExitAppButtonAtTopAndInvokesExit() {
+        var exitClicked = false
+        showParentControls(onExitApp = { exitClicked = true })
 
         composeTestRule.onNodeWithText("Parent Controls").assertIsDisplayed()
         composeTestRule.onNodeWithText("Exit App").assertIsDisplayed()
         composeTestRule.onNodeWithText("Exit App").performClick()
         assertTrue("Exit App must invoke onExitApp", exitClicked)
+    }
+
+    @Test
+    fun verifyParentControlsOffersFemaleAndMaleVoice() {
+        var selected: VoiceGender? = null
+        showParentControls(onSelectVoiceGender = { selected = it })
+
+        composeTestRule.onNodeWithText("Female").performScrollTo().assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithText("Male").performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(VoiceGender.MALE, selected)
     }
 
     @Test

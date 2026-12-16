@@ -11,7 +11,7 @@
   - `IslamicAmbientLayer`: Optional calm "nasheed-style" background generated in code (soft vocal hum drone + gentle duff at 60 BPM; no instruments, lyrics, or recordings). Mixed inside `SynthCore`, fades in/out click-free, and ducks hard while words are spoken.
   - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
   - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
-- **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech (pitch = 1.15f, speechRate = 0.88f), speech audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), and visual word pill fallbacks when a voice is missing.
+- **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech, speech audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing.
 - **`engine/`**: `GameSimulation` pure Kotlin engine using abstractions (`NotePlayer`, `WordSpeaker`, `GameClock`), preallocated object pools (`TouchRipple`, `SplashParticle`, `Raindrop`, `Flower`, `ConstellationEdge`), 15 Hz pointer rate-limiting, session wind-down timer (`SessionPhase`), auto-rotating worlds, and the once-per-world first-run baby tutorial (`TutorialStage`).
 - **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`) and the `Alphabets` letter data (glyph + native spoken name).
 - **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences, including music and tutorial-seen state) and `GameViewModel` managing state survival across configuration changes and process death.
@@ -89,3 +89,6 @@ The first time each world opens, a pulsing halo and a gently tapping hand point 
 
 10. **Islamic Music**:
     - Turn on Islamic Music in Parent Controls. Verify a soft hum + duff fades in, lowers while a letter/number is spoken, follows Mute and volume, fades out on the wind-down screen, and works with Halal Audio Mode on.
+
+11. **Speaking Voice (Female / Male)**:
+    - In Parent Controls tap Male, then Female. Verify a sample word is spoken on each tap, English words use a man's voice in Male, Bengali letters sound clearly deeper in Male, and the choice survives an app restart.

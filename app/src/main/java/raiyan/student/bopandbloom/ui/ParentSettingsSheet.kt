@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -53,6 +54,7 @@ fun ParentSettingsSheet(
     isHalalModeEnabled: Boolean,
     isIslamicMusicEnabled: Boolean,
     musicVolume: Float,
+    selectedVoiceGender: VoiceGender,
     needsVoiceInstall: Boolean,
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
@@ -66,6 +68,7 @@ fun ParentSettingsSheet(
     onToggleHalalMode: (Boolean) -> Unit,
     onToggleIslamicMusic: (Boolean) -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
+    onSelectVoiceGender: (VoiceGender) -> Unit,
     onInstallVoice: () -> Unit,
     onReplayTutorial: () -> Unit,
     onSelectSessionTimer: (Int) -> Unit,
@@ -373,6 +376,32 @@ fun ParentSettingsSheet(
                 onValueChange = onVolumeChange,
                 enabled = !isMuted,
                 valueRange = 0.1f..1f
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 7b. Speaking voice (female or male)
+            Text(
+                text = "Speaking Voice",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VoiceGender.entries.forEach { gender ->
+                    FilterChip(
+                        selected = gender == selectedVoiceGender,
+                        onClick = { onSelectVoiceGender(gender) },
+                        label = { Text(gender.label) }
+                    )
+                }
+            }
+            Text(
+                text = "Male uses a male voice when the phone's speech engine labels one; " +
+                    "otherwise the same voice is spoken at a lower pitch.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))

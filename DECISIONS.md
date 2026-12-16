@@ -45,6 +45,7 @@
 - Bengali/Arabic text is **never** sent to the English voice: if no native voice exists `speak` returns false and the word pill is the fallback. Parent Controls offers `ACTION_INSTALL_TTS_DATA`.
 - The manifest declares `<queries>` for `TTS_SERVICE` / `INSTALL_TTS_DATA` (required for engine and voice visibility on Android 11+).
 - `WordSpeaker.speak(word, languageTags)` has a default body delegating to `speak(word)` so existing fakes keep compiling.
+- Female / Male voice (Parent Controls): Android's `Voice` has no gender field, so `VoiceGenderMatcher` infers it from the voice name. A voice counts as male only when its name is labelled (`#male_1`) or it is one of three Google en-US voices measured as male speakers (`iol`, `iom`, `tpd`: median pitch 131–138 Hz, against 201–240 Hz for the female en-US voices). Otherwise Male keeps the native voice and lowers the pitch to 0.85; Google's only Bangladeshi voice (`bn-bd-x-ban`, 147 Hz) lands near 125 Hz. Female keeps pitch 1.22 and never selects a male-labelled voice. Google voice names are undocumented, so an unknown name falls back to the pitch change.
 
 ## 9. Islamic Music Layer (voice + duff only)
 - `IslamicAmbientLayer` is generated in code: no copyrighted nasheeds, no lyrics, and no Quran recitation used as background audio.

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bop_bloom_settings")
@@ -29,6 +30,7 @@ data class UserPreferencesState(
     val isHalalModeEnabled: Boolean = false,
     val isIslamicMusicEnabled: Boolean = false,
     val musicVolume: Float = 0.6f,
+    val voiceGender: VoiceGender = VoiceGender.FEMALE,
     val seenTutorialWorlds: Set<WorldType> = emptySet()
 )
 
@@ -45,6 +47,7 @@ class UserPreferencesRepository(private val context: Context) {
         val IS_HALAL_MODE_ENABLED = booleanPreferencesKey("is_halal_mode_enabled")
         val IS_ISLAMIC_MUSIC_ENABLED = booleanPreferencesKey("is_islamic_music_enabled")
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        val VOICE_GENDER = stringPreferencesKey("voice_gender")
         val SEEN_TUTORIAL_WORLDS = stringSetPreferencesKey("seen_tutorial_worlds")
     }
 
@@ -65,6 +68,8 @@ class UserPreferencesRepository(private val context: Context) {
                 isHalalModeEnabled = prefs[Keys.IS_HALAL_MODE_ENABLED] ?: false,
                 isIslamicMusicEnabled = prefs[Keys.IS_ISLAMIC_MUSIC_ENABLED] ?: false,
                 musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.6f).coerceIn(0.1f, 1f),
+                voiceGender = runCatching { VoiceGender.valueOf(prefs[Keys.VOICE_GENDER] ?: "") }
+                    .getOrDefault(VoiceGender.FEMALE),
                 seenTutorialWorlds = (prefs[Keys.SEEN_TUTORIAL_WORLDS] ?: emptySet())
                     .mapNotNull { name -> runCatching { WorldType.valueOf(name) }.getOrNull() }
                     .toSet()
@@ -128,6 +133,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setMusicVolume(volume: Float) {
         context.dataStore.edit { prefs ->
             prefs[Keys.MUSIC_VOLUME] = volume.coerceIn(0.1f, 1f)
+        }
+    }
+
+    suspend fun setVoiceGender(gender: VoiceGender) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.VOICE_GENDER] = gender.name
         }
     }
 
