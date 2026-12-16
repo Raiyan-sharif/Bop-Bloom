@@ -31,6 +31,7 @@ import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.model.WorldType
 import raiyan.student.bopandbloom.ui.GameCanvasScreen
 import raiyan.student.bopandbloom.ui.ParentGateConfirmationDialog
+import raiyan.student.bopandbloom.ui.ParentSettingsSheet
 import raiyan.student.bopandbloom.ui.WindDownScreen
 import raiyan.student.bopandbloom.ui.theme.BopAndBloomTheme
 
@@ -288,6 +289,52 @@ class GameUiTest {
         composeTestRule.mainClock.advanceTimeBy(100)
 
         composeTestRule.onNodeWithContentDescription("Hold 3 seconds for Parent Settings").assertIsDisplayed()
+    }
+
+    @Test
+    fun verifyParentControlsShowsExitAppButtonAtTopAndInvokesExit() {
+        var exitClicked = false
+
+        composeTestRule.setContent {
+            BopAndBloomTheme {
+                ParentSettingsSheet(
+                    selectedWorld = WorldType.ANIMAL_CHOIR,
+                    selectedAgeMode = AgeMode.TODDLER_12_24M,
+                    selectedTimbre = SynthTimbre.MARIMBA,
+                    masterVolume = 0.8f,
+                    isMuted = false,
+                    isHalalModeEnabled = false,
+                    isIslamicMusicEnabled = false,
+                    musicVolume = 0.6f,
+                    needsVoiceInstall = false,
+                    sessionTimerMinutes = 0,
+                    isAutoRotateEnabled = false,
+                    isScreenPinned = false,
+                    showPinningGuidance = false,
+                    onSelectWorld = {},
+                    onSelectAgeMode = {},
+                    onSelectTimbre = {},
+                    onVolumeChange = {},
+                    onMuteToggle = {},
+                    onToggleHalalMode = {},
+                    onToggleIslamicMusic = {},
+                    onMusicVolumeChange = {},
+                    onInstallVoice = {},
+                    onReplayTutorial = {},
+                    onSelectSessionTimer = {},
+                    onToggleAutoRotate = {},
+                    onPinScreenForBaby = {},
+                    onUnpinScreen = {},
+                    onExitApp = { exitClicked = true },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Parent Controls").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Exit App").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Exit App").performClick()
+        assertTrue("Exit App must invoke onExitApp", exitClicked)
     }
 
     @Test

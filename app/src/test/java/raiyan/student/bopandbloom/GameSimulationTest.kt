@@ -18,6 +18,7 @@ import org.junit.Test
 class FakeNotePlayer : NotePlayer {
     val playedNotes = mutableListOf<String>()
     var currentStep = 0
+    var musicSuspended = false
 
     override fun playFrequency(freqHz: Float, timbre: SynthTimbre, volume: Float, durationSeconds: Float) {
         playedNotes.add("freq:$freqHz,$timbre")
@@ -28,14 +29,24 @@ class FakeNotePlayer : NotePlayer {
     }
 
     override fun getBeatStep(): Int = currentStep
+
+    override fun setBackgroundMusicSuspended(suspended: Boolean) {
+        musicSuspended = suspended
+    }
 }
 
 class FakeWordSpeaker : WordSpeaker {
     val spokenWords = mutableListOf<String>()
+    val spokenLanguageTags = mutableListOf<List<String>>()
 
     override fun speak(word: String): Boolean {
         spokenWords.add(word)
         return true
+    }
+
+    override fun speak(word: String, languageTags: List<String>): Boolean {
+        spokenLanguageTags.add(languageTags)
+        return speak(word)
     }
 }
 

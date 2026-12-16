@@ -18,7 +18,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,9 @@ fun ParentSettingsSheet(
     masterVolume: Float,
     isMuted: Boolean,
     isHalalModeEnabled: Boolean,
+    isIslamicMusicEnabled: Boolean,
+    musicVolume: Float,
+    needsVoiceInstall: Boolean,
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
     isScreenPinned: Boolean,
@@ -59,6 +64,10 @@ fun ParentSettingsSheet(
     onVolumeChange: (Float) -> Unit,
     onMuteToggle: (Boolean) -> Unit,
     onToggleHalalMode: (Boolean) -> Unit,
+    onToggleIslamicMusic: (Boolean) -> Unit,
+    onMusicVolumeChange: (Float) -> Unit,
+    onInstallVoice: () -> Unit,
+    onReplayTutorial: () -> Unit,
     onSelectSessionTimer: (Int) -> Unit,
     onToggleAutoRotate: (Boolean) -> Unit,
     onPinScreenForBaby: () -> Unit,
@@ -78,16 +87,36 @@ fun ParentSettingsSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = "Parent Controls",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Customize play world, age adaptation, halal audio mode, sound, and screen locking.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Exit stays in the header so it is visible without scrolling
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Parent Controls",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Customize play world, age adaptation, halal audio mode, Islamic music, sound, and screen locking.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                OutlinedButton(
+                    onClick = onExitApp,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Icon(imageVector = Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Exit App")
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -116,6 +145,19 @@ fun ParentSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
+
+            if (needsVoiceInstall) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "The native ${selectedWorld.title.substringBefore(' ')} voice is not installed on this device, " +
+                        "so letters are shown without sound. Install the voice data for native pronunciation.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(onClick = onInstallVoice, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Install voice data")
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -195,6 +237,51 @@ fun ParentSettingsSheet(
                 Switch(
                     checked = isHalalModeEnabled,
                     onCheckedChange = onToggleHalalMode
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 4b. Islamic Music (calm, voice + duff only)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Rounded.MusicNote, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Islamic Music (Nasheed-style)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Calm background of a soft vocal hum and gentle duff drum at 60 BPM. " +
+                                "No instruments or lyrics, so it works with Halal Audio Mode, and it lowers while words are spoken.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = isIslamicMusicEnabled,
+                    onCheckedChange = onToggleIslamicMusic
+                )
+            }
+            if (isIslamicMusicEnabled) {
+                Text(
+                    text = "Music volume",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Slider(
+                    value = musicVolume,
+                    onValueChange = onMusicVolumeChange,
+                    enabled = !isMuted,
+                    valueRange = 0.1f..1f
                 )
             }
 
@@ -290,6 +377,21 @@ fun ParentSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // 8a. Replay the first-run tutorials
+            OutlinedButton(
+                onClick = {
+                    onReplayTutorial()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(imageVector = Icons.Rounded.School, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Replay Baby Tutorial")
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             // 8. Baby-Safe Screen Pinning
             if (isScreenPinned) {
                 OutlinedButton(
@@ -318,21 +420,6 @@ fun ParentSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 9. Close / Exit Game Button
-            OutlinedButton(
-                onClick = onExitApp,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(imageVector = Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Exit Game")
             }
 
             Spacer(modifier = Modifier.height(24.dp))

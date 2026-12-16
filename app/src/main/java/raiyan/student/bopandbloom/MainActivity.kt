@@ -2,6 +2,7 @@ package raiyan.student.bopandbloom
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +55,8 @@ class MainActivity : ComponentActivity() {
                 var showParentSheet by remember { mutableStateOf(false) }
                 var showPinningGuidance by remember { mutableStateOf(false) }
                 var isPinnedState by remember { mutableStateOf(isScreenPinned()) }
+                // Bumped on resume so the native-voice check re-runs after installing voice data
+                var voiceCheckTick by remember { mutableIntStateOf(0) }
 
                 // Dynamic Keep Screen On flag: ONLY during active play
                 DisposableEffect(showParentSheet, viewModel.simulation.isWindDownComplete) {
@@ -73,6 +77,7 @@ class MainActivity : ComponentActivity() {
                             Lifecycle.Event.ON_RESUME -> {
                                 hideSystemBars()
                                 isPinnedState = isScreenPinned()
+                                voiceCheckTick++
                                 viewModel.audioEngine.start()
                             }
                             Lifecycle.Event.ON_PAUSE -> {
@@ -118,6 +123,10 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (showParentSheet) {
+                        val needsVoiceInstall = remember(prefs.worldType, voiceCheckTick) {
+                            prefs.worldType.needsNativeVoice &&
+                                !viewModel.speechManager.isLanguageAvailable(prefs.worldType.speechLanguageTags)
+                        }
                         ParentSettingsSheet(
                             selectedWorld = prefs.worldType,
                             selectedAgeMode = prefs.ageMode,
@@ -125,6 +134,9 @@ class MainActivity : ComponentActivity() {
                             masterVolume = prefs.masterVolume,
                             isMuted = prefs.isMuted,
                             isHalalModeEnabled = prefs.isHalalModeEnabled,
+                            isIslamicMusicEnabled = prefs.isIslamicMusicEnabled,
+                            musicVolume = prefs.musicVolume,
+                            needsVoiceInstall = needsVoiceInstall,
                             sessionTimerMinutes = prefs.sessionTimerMinutes,
                             isAutoRotateEnabled = prefs.isAutoRotateEnabled,
                             isScreenPinned = isPinnedState,
@@ -135,6 +147,10 @@ class MainActivity : ComponentActivity() {
                             onVolumeChange = { vol -> viewModel.setMasterVolume(vol) },
                             onMuteToggle = { muted -> viewModel.toggleMute(muted) },
                             onToggleHalalMode = { enabled -> viewModel.toggleHalalMode(enabled) },
+                            onToggleIslamicMusic = { enabled -> viewModel.toggleIslamicMusic(enabled) },
+                            onMusicVolumeChange = { vol -> viewModel.setMusicVolume(vol) },
+                            onInstallVoice = { openVoiceDataInstaller() },
+                            onReplayTutorial = { viewModel.replayTutorials() },
                             onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },
                             onToggleAutoRotate = { enabled -> viewModel.toggleAutoRotate(enabled) },
                             onPinScreenForBaby = {
@@ -155,6 +171,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onExitApp = {
+                                // Release screen pinning first so the task can actually close
+                                try {
+                                    stopLockTask()
+                                } catch (_: Exception) {
+                                }
                                 finishAffinity()
                             },
                             onDismiss = { showParentSheet = false }
@@ -168,6 +189,17 @@ class MainActivity : ComponentActivity() {
     private fun isScreenPinned(): Boolean {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         return am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+    }
+
+    private fun openVoiceDataInstaller() {
+        try {
+            startActivity(viewModel.speechManager.createInstallVoiceDataIntent())
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun hideSystemBars() {

@@ -38,3 +38,23 @@
 - All touch targets, particle sizes, raindrop radii, and star nodes are scaled using `dp` units and density factors.
 - In Infant 6–12M mode, hit target bounds are guaranteed to be at least 96 dp wide/high.
 - All visual animations (wobbles, wiggles, twinkling) operate below 2.5 Hz to satisfy photosensitivity guidelines (< 3.0 Hz).
+
+## 8. Native-Language Letter Speech
+- Alphabet bubbles draw a glyph but speak a separate native `spoken` text (`Alphabets`): Arabic letters by name (ألف، باء…), Bengali letters as syllables, English letters by name.
+- `BabySpeechManager` resolves the first installed locale from the world's tag list (`bn-BD`/`bn-IN`/`bn`, `ar-SA`/`ar`/`ar-EG`), then prefers an installed, offline, exact-locale, highest-quality `Voice`.
+- Bengali/Arabic text is **never** sent to the English voice: if no native voice exists `speak` returns false and the word pill is the fallback. Parent Controls offers `ACTION_INSTALL_TTS_DATA`.
+- The manifest declares `<queries>` for `TTS_SERVICE` / `INSTALL_TTS_DATA` (required for engine and voice visibility on Android 11+).
+- `WordSpeaker.speak(word, languageTags)` has a default body delegating to `speak(word)` so existing fakes keep compiling.
+
+## 9. Islamic Music Layer (voice + duff only)
+- `IslamicAmbientLayer` is generated in code: no copyrighted nasheeds, no lyrics, and no Quran recitation used as background audio.
+- Instrumentation is a sung vocal "hum" drone (C/G) plus a soft duff frame drum, so it is compatible with Halal Audio Mode. A slow wordless phrase stays inside the game's C-pentatonic scale so it never clashes with tapped notes.
+- Calm by design: 60 BPM (1 hit per half second at most), low dynamics, slow breathing swells, no sudden events. This follows common guidance for focus-friendly background audio; it does not claim a measured learning effect.
+- Mixed after the voice pool with its own smoothed gain (`master * focus * route * musicVolume * speechGain²`, ~350 ms glide), so toggling, muting, and speech ducking never click and spoken letters/numbers stay clear. Off by default; costs nothing when off.
+- `NotePlayer.setBackgroundMusicSuspended` fades the music out when the wind-down screen appears.
+
+## 10. First-Run Baby Tutorial
+- Shown once per world (persisted as a string set in DataStore). Each world has a real target (animal, raindrop, hiding spot, star, shape, bubble); a halo breathes at 0.8 Hz and the hand taps at 0.71 Hz (< 3 Hz).
+- Completes when the target is tapped or after 3 taps anywhere; the tutorial never blocks normal play. Unfinished tutorials time out after 40 s and are not saved, so they return next time.
+- Auto-rotate pauses while a tutorial teaches. The ViewModel only applies the saved world when it changes so progress saves never snap the world back.
+- Disabled by default in `GameSimulation` (enabled by `GameViewModel`) so unit tests stay deterministic.

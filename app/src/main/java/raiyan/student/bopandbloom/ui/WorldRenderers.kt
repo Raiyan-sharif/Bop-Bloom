@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -16,9 +17,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import raiyan.student.bopandbloom.engine.GameSimulation
+import raiyan.student.bopandbloom.engine.TutorialStage
 import raiyan.student.bopandbloom.model.*
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 fun DrawScope.renderGameWorld(sim: GameSimulation) {
@@ -58,6 +61,8 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
             center = Offset(p.x, p.y)
         )
     }
+
+    drawTutorialHint(sim, isHighContrast)
 
     // Floating spoken vocabulary banner (12-24m mode & Peek-a-Boo & Shapes & Bubbles)
     if (sim.bannerAlpha > 0.02f && sim.activeBannerWord.isNotEmpty()) {
@@ -533,6 +538,113 @@ private fun DrawScope.drawBubbleCountWorld(sim: GameSimulation, isHC: Boolean) {
             canvas.nativeCanvas.drawText(bubbleText, bx, by + r * 0.35f, paint)
         }
     }
+}
+
+private fun DrawScope.drawTutorialHint(sim: GameSimulation, isHC: Boolean) {
+    if (!sim.isTutorialActive || !sim.hasTutorialTarget) return
+    val d = sim.density
+    val gold = if (isHC) Color(0xFFFFEA00) else Color(0xFFFFB703)
+    val center = Offset(sim.tutorialTargetX, sim.tutorialTargetY)
+    val r = max(sim.tutorialTargetRadius, 40f * d)
+
+    if (sim.tutorialStage == TutorialStage.CELEBRATING) {
+        drawTutorialCelebration(sim.tutorialCelebrationProgress, center, r, gold, d)
+        return
+    }
+
+    val t = sim.tutorialTime
+    val breath = 0.5f + 0.5f * sin(2f * PI.toFloat() * GameSimulation.TUTORIAL_BREATH_HZ * t)
+    val haloRadius = r * (1.15f + 0.10f * breath)
+    drawCircle(color = gold.copy(alpha = 0.16f + 0.12f * breath), radius = haloRadius, center = center)
+    drawCircle(
+        color = gold.copy(alpha = 0.85f),
+        radius = haloRadius,
+        center = center,
+        style = Stroke(width = (if (isHC) 7f else 5f) * d)
+    )
+
+    // The hand glides up, taps the target, then lifts; a ring spreads from the touch point.
+    val cycle = (t / GameSimulation.TUTORIAL_TAP_PERIOD_SECONDS) % 1f
+    val press = if (cycle < 0.55f) {
+        val p = cycle / 0.55f
+        p * p * (3f - 2f * p)
+    } else {
+        1f - (cycle - 0.55f) / 0.45f
+    }
+    if (cycle >= 0.55f) {
+        val ringProgress = (cycle - 0.55f) / 0.45f
+        drawCircle(
+            color = gold.copy(alpha = (1f - ringProgress) * 0.8f),
+            radius = r * (0.35f + 0.75f * ringProgress),
+            center = center,
+            style = Stroke(width = 6f * d)
+        )
+    }
+    drawTapHand(Offset(center.x, center.y + (1f - press) * r * 0.9f), r, isHC, d)
+}
+
+private fun DrawScope.drawTapHand(tip: Offset, r: Float, isHC: Boolean, d: Float) {
+    val fingerW = r * 0.5f
+    val fingerH = r * 1.1f
+    val palmW = fingerW * 2.3f
+    val palmH = r * 1.1f
+    val outline = if (isHC) Color(0xFFFFEA00) else Color(0xFF334155)
+    val stroke = Stroke(width = (if (isHC) 6f else 4f) * d, cap = StrokeCap.Round)
+    val palmTopLeft = Offset(tip.x - palmW / 2f, tip.y + fingerH * 0.7f)
+
+    drawRoundRect(
+        color = Color.White,
+        topLeft = palmTopLeft,
+        size = Size(palmW, palmH),
+        cornerRadius = CornerRadius(fingerW * 0.9f, fingerW * 0.9f)
+    )
+    drawRoundRect(
+        color = outline,
+        topLeft = palmTopLeft,
+        size = Size(palmW, palmH),
+        cornerRadius = CornerRadius(fingerW * 0.9f, fingerW * 0.9f),
+        style = stroke
+    )
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(tip.x - fingerW / 2f, tip.y),
+        size = Size(fingerW, fingerH + r * 0.1f),
+        cornerRadius = CornerRadius(fingerW / 2f, fingerW / 2f)
+    )
+    val fingerOutline = Path().apply {
+        moveTo(tip.x - fingerW / 2f, tip.y + fingerH)
+        lineTo(tip.x - fingerW / 2f, tip.y + fingerW / 2f)
+        arcTo(Rect(tip.x - fingerW / 2f, tip.y, tip.x + fingerW / 2f, tip.y + fingerW), 180f, 180f, false)
+        lineTo(tip.x + fingerW / 2f, tip.y + fingerH)
+    }
+    drawPath(fingerOutline, outline, style = stroke)
+}
+
+private fun DrawScope.drawTutorialCelebration(progress: Float, center: Offset, r: Float, gold: Color, d: Float) {
+    val grow = (progress / 0.35f).coerceIn(0f, 1f)
+    val eased = 1f - (1f - grow) * (1f - grow)
+    val fade = 1f - ((progress - 0.6f) / 0.4f).coerceIn(0f, 1f)
+    val outerR = r * 1.1f * eased
+    if (outerR <= 1f) return
+
+    drawCircle(
+        color = gold.copy(alpha = 0.55f * fade),
+        radius = r * (0.8f + 0.9f * progress),
+        center = center,
+        style = Stroke(width = 8f * d)
+    )
+    val starPath = Path().apply {
+        for (i in 0 until 10) {
+            val angle = (i * 36f - 90f) * (PI.toFloat() / 180f)
+            val radius = if (i % 2 == 0) outerR else outerR * 0.5f
+            val px = center.x + cos(angle) * radius
+            val py = center.y + sin(angle) * radius
+            if (i == 0) moveTo(px, py) else lineTo(px, py)
+        }
+        close()
+    }
+    drawPath(starPath, gold.copy(alpha = 0.92f * fade))
+    drawPath(starPath, Color.White.copy(alpha = fade), style = Stroke(width = 5f * d))
 }
 
 private fun DrawScope.drawWordPill(word: String, alpha: Float, isHC: Boolean) {

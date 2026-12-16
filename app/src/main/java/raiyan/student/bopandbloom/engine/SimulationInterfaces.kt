@@ -8,10 +8,16 @@ interface NotePlayer {
     fun playFrequency(freqHz: Float, timbre: SynthTimbre, volume: Float, durationSeconds: Float)
     fun playPentatonicAt(normalizedX: Float, timbre: SynthTimbre, volume: Float, durationSeconds: Float)
     fun getBeatStep(): Int
+
+    /** Fades background music out/in (e.g. when the wind-down screen takes over). */
+    fun setBackgroundMusicSuspended(suspended: Boolean) {}
 }
 
 interface WordSpeaker {
     fun speak(word: String): Boolean
+
+    /** Speaks [word] with a voice for one of [languageTags] (best first). Defaults to [speak]. */
+    fun speak(word: String, languageTags: List<String>): Boolean = speak(word)
 }
 
 interface GameClock {
@@ -28,11 +34,19 @@ class AudioEngineNotePlayer(private val engine: BabyAudioEngine) : NotePlayer {
     }
 
     override fun getBeatStep(): Int = engine.currentBeatStep
+
+    override fun setBackgroundMusicSuspended(suspended: Boolean) {
+        engine.isMusicSuspended = suspended
+    }
 }
 
 class SpeechManagerWordSpeaker(private val speechManager: BabySpeechManager) : WordSpeaker {
     override fun speak(word: String): Boolean {
         return speechManager.speak(word)
+    }
+
+    override fun speak(word: String, languageTags: List<String>): Boolean {
+        return speechManager.speak(word, languageTags)
     }
 }
 

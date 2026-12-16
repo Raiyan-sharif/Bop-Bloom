@@ -21,8 +21,13 @@ enum class SessionPhase {
     COMPLETED
 }
 
+enum class TutorialStage {
+    HINTING,
+    CELEBRATING
+}
+
 /**
- * 60+ fps frame-rate-independent simulation engine managing all six play worlds.
+ * 60+ fps frame-rate-independent simulation engine managing all play worlds.
  * Decoupled via [NotePlayer], [WordSpeaker], and [GameClock] interfaces for 100% unit testability.
  */
 class GameSimulation(
@@ -30,19 +35,41 @@ class GameSimulation(
     private val speechManager: WordSpeaker,
     private val clock: GameClock = SystemGameClock()
 ) {
+    companion object {
+        /** Tutorial hand tap loop; 1 / 1.4 s = 0.71 Hz, well under the 3 Hz photosensitivity limit. */
+        const val TUTORIAL_TAP_PERIOD_SECONDS = 1.4f
+        const val TUTORIAL_BREATH_HZ = 0.8f
+        const val TUTORIAL_CELEBRATE_SECONDS = 2.6f
+        private const val TUTORIAL_TIMEOUT_SECONDS = 40f
+        private const val TUTORIAL_PROMPT_INTERVAL_SECONDS = 8f
+        private const val TUTORIAL_MAX_PROMPTS = 4
+        private const val TUTORIAL_TAPS_TO_PASS = 3
+        private const val TUTORIAL_PRAISE_DELAY_SECONDS = 0.9f
+        private val DIGIT_NAMES = arrayOf(
+            "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"
+        )
+    }
+
+    private val englishTags = listOf("en-US")
+
     private var _worldType by mutableStateOf(WorldType.ANIMAL_CHOIR)
     var worldType: WorldType
         get() = _worldType
         set(value) {
+            val changed = value != _worldType
             _worldType = value
             activeBannerWord = ""
             bannerAlpha = 0f
             autoRotateTimer = 0f
-            bubbleSpawnTimer = 0f
-            currentBubbleNumber = 1
-            currentAlphabetIndex = 0
-            for (bubble in bubbles) {
-                bubble.active = false
+            if (changed) {
+                bubbleSpawnTimer = 0f
+                currentBubbleNumber = 0
+                currentAlphabetIndex = 0
+                for (bubble in bubbles) {
+                    bubble.active = false
+                }
+                stopTutorial()
+                evaluateTutorial()
             }
         }
 
@@ -59,7 +86,15 @@ class GameSimulation(
     var elapsedTime: Float = 0f
 
     // Session Wind-Down Phase State (Compose Reactive State)
-    var sessionPhase: SessionPhase by mutableStateOf(SessionPhase.PLAYING)
+    private var _sessionPhase by mutableStateOf(SessionPhase.PLAYING)
+    var sessionPhase: SessionPhase
+        get() = _sessionPhase
+        set(value) {
+            if (_sessionPhase != value) {
+                _sessionPhase = value
+                notePlayer.setBackgroundMusicSuspended(value == SessionPhase.COMPLETED)
+            }
+        }
     var sessionTimerMinutes: Int = 0 // 0 = off, 5, 10, 15
     var sessionElapsedSeconds: Float = 0f
     var screenDimAlpha: Float by mutableFloatStateOf(0f)
@@ -70,6 +105,41 @@ class GameSimulation(
     // Auto-Rotate World State
     var isAutoRotateEnabled: Boolean = false
     private var autoRotateTimer: Float = 0f
+
+    // First-run tutorial: a gentle "tap here" hand plus a spoken prompt, shown once per world.
+    var isTutorialEnabled: Boolean = false
+    var onTutorialFinished: ((WorldType) -> Unit)? = null
+    var isTutorialActive: Boolean = false
+        private set
+    var tutorialStage: TutorialStage = TutorialStage.HINTING
+        private set
+    var tutorialTime: Float = 0f
+        private set
+    var hasTutorialTarget: Boolean = false
+        private set
+    var tutorialTargetX: Float = 0f
+        private set
+    var tutorialTargetY: Float = 0f
+        private set
+    var tutorialTargetRadius: Float = 0f
+        private set
+    private var tutorialHitRadius: Float = 0f
+    private var tutorialTapCount = 0
+    private var tutorialPromptTimer = 0f
+    private var tutorialPromptsSpoken = 0
+    private var tutorialCelebrateTimer = 0f
+    private var tutorialPraised = false
+    private var tutorialTargetBubble: BubbleActor? = null
+    private var tutorialTargetDrop: Raindrop? = null
+    private var persistedSeenWorlds: Set<WorldType> = emptySet()
+    private val tutorialDoneThisSession = mutableSetOf<WorldType>()
+
+    val tutorialCelebrationProgress: Float
+        get() = if (tutorialStage == TutorialStage.CELEBRATING) {
+            (1f - tutorialCelebrateTimer / TUTORIAL_CELEBRATE_SECONDS).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
     // Preallocated object pools to prevent GC allocations during 60 fps play
     val ripplePool = Array(32) { TouchRipple() }
@@ -106,26 +176,13 @@ class GameSimulation(
         ShapeActor(ShapeType.STAR, 0.80f, 0.50f)
     )
 
-    // World 6: Bubble Pop & Count
+    // World 6: Bubble Pop & Count (digits 0-9) and the three alphabet worlds share the bubble engine
     val bubbles = Array(12) {
         BubbleActor(0f, 0f, 48f, 180f, 1, 0f, Color.White).apply { active = false }
     }
     private var bubbleSpawnTimer = 0f
-    private var currentBubbleNumber = 1
+    private var currentBubbleNumber = 0
     private var currentAlphabetIndex = 0
-    private val englishAlphabet = ('A'..'Z').map(Char::toString)
-    private val bengaliAlphabet = listOf(
-        "অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও", "ঔ",
-        "ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ",
-        "ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন",
-        "প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ", "স", "হ",
-        "ড়", "ঢ়", "য়", "ৎ", "ং", "ঃ", "ঁ"
-    )
-    private val arabicAlphabet = listOf(
-        "ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز",
-        "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك",
-        "ل", "م", "ن", "ه", "و", "ي"
-    )
 
     // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
     private val MAX_POINTER_SLOTS = 32
@@ -158,6 +215,188 @@ class GameSimulation(
         sessionElapsedSeconds = 0f
         screenDimAlpha = 0f
         sessionPhase = SessionPhase.PLAYING
+    }
+
+    /** Applies the persisted "tutorial already seen" set and starts/stops the current world's tutorial. */
+    fun configureTutorial(seenWorlds: Set<WorldType>) {
+        persistedSeenWorlds = seenWorlds
+        evaluateTutorial()
+    }
+
+    /** Parent "Replay tutorial": forgets every seen tutorial and starts the current world's again. */
+    fun restartTutorials() {
+        tutorialDoneThisSession.clear()
+        persistedSeenWorlds = emptySet()
+        stopTutorial()
+        evaluateTutorial()
+    }
+
+    private fun evaluateTutorial() {
+        val needed = isTutorialEnabled &&
+            worldType !in persistedSeenWorlds &&
+            worldType !in tutorialDoneThisSession
+        if (needed && !isTutorialActive) {
+            startTutorial()
+        } else if (!needed && isTutorialActive) {
+            stopTutorial()
+        }
+    }
+
+    private fun startTutorial() {
+        isTutorialActive = true
+        tutorialStage = TutorialStage.HINTING
+        tutorialTime = 0f
+        tutorialTapCount = 0
+        tutorialPromptsSpoken = 0
+        tutorialPromptTimer = 1.2f
+        tutorialPraised = false
+        hasTutorialTarget = false
+        tutorialTargetBubble = null
+        tutorialTargetDrop = null
+    }
+
+    private fun stopTutorial() {
+        isTutorialActive = false
+        hasTutorialTarget = false
+        tutorialTargetBubble = null
+        tutorialTargetDrop = null
+    }
+
+    private fun finishTutorial() {
+        val world = worldType
+        tutorialDoneThisSession.add(world)
+        stopTutorial()
+        onTutorialFinished?.invoke(world)
+    }
+
+    private fun updateTutorial(dt: Float) {
+        if (!isTutorialActive) return
+        tutorialTime += dt
+
+        if (tutorialStage == TutorialStage.HINTING) {
+            refreshTutorialTarget()
+            tutorialPromptTimer -= dt
+            if (hasTutorialTarget && tutorialPromptTimer <= 0f && tutorialPromptsSpoken < TUTORIAL_MAX_PROMPTS) {
+                tutorialPromptsSpoken++
+                tutorialPromptTimer = TUTORIAL_PROMPT_INTERVAL_SECONDS
+                announceTutorial(tutorialPrompt())
+            }
+            if (tutorialTime >= TUTORIAL_TIMEOUT_SECONDS) {
+                // Not marked as seen: the hint comes back next time this world opens.
+                tutorialDoneThisSession.add(worldType)
+                stopTutorial()
+            }
+        } else {
+            tutorialCelebrateTimer -= dt
+            if (!tutorialPraised && tutorialCelebrateTimer <= TUTORIAL_CELEBRATE_SECONDS - TUTORIAL_PRAISE_DELAY_SECONDS) {
+                tutorialPraised = true
+                // Wait for the tapped word to be spoken first, then praise with a happy C-major chime.
+                val timbre = getResolvedTimbre(SynthTimbre.MARIMBA)
+                notePlayer.playFrequency(523.25f, timbre, 0.30f, 0.8f)
+                notePlayer.playFrequency(659.25f, timbre, 0.26f, 0.8f)
+                notePlayer.playFrequency(783.99f, timbre, 0.24f, 0.9f)
+                announceTutorial("Great job!")
+            }
+            if (tutorialCelebrateTimer <= 0f) finishTutorial()
+        }
+    }
+
+    private fun setTutorialTarget(x: Float, y: Float, visualRadius: Float, hitRadius: Float) {
+        hasTutorialTarget = true
+        tutorialTargetX = x
+        tutorialTargetY = y
+        tutorialTargetRadius = visualRadius
+        tutorialHitRadius = hitRadius
+    }
+
+    private fun refreshTutorialTarget() {
+        when (worldType) {
+            WorldType.ANIMAL_CHOIR -> {
+                val animal = animals[0]
+                val hit = getAnimalHitRadiusPx()
+                setTutorialTarget(animal.normX * canvasWidth, animal.normY * canvasHeight, hit * 0.8f, hit)
+            }
+            WorldType.COLOR_RAIN -> {
+                var drop = tutorialTargetDrop
+                if (drop == null || !drop.active) {
+                    drop = raindrops.firstOrNull { it.active }
+                    tutorialTargetDrop = drop
+                }
+                if (drop != null) {
+                    setTutorialTarget(drop.x, drop.y, drop.radius, drop.radius + getRaindropHitMarginPx())
+                } else {
+                    hasTutorialTarget = false
+                }
+            }
+            WorldType.PEEK_A_BOO -> {
+                val spot = hidingSpots.firstOrNull { !it.isOpen }
+                if (spot != null) {
+                    val hit = getHidingSpotHitRadiusPx()
+                    setTutorialTarget(spot.normX * canvasWidth, spot.normY * canvasHeight, hit * 0.8f, hit)
+                } else {
+                    hasTutorialTarget = false
+                }
+            }
+            WorldType.STARLIGHT_LULLABY -> {
+                val star = stars[3]
+                setTutorialTarget(
+                    star.normX * canvasWidth,
+                    star.normY * canvasHeight,
+                    star.getRadiusPx(density) * 2f,
+                    getStarHitRadiusPx()
+                )
+            }
+            WorldType.SHAPE_MATCH -> {
+                val shape = shapes[0]
+                val hit = getShapeHitRadiusPx()
+                setTutorialTarget(shape.normX * canvasWidth, shape.normY * canvasHeight, hit * 0.75f, hit)
+            }
+            WorldType.BUBBLE_COUNT,
+            WorldType.ENGLISH_ALPHABET,
+            WorldType.BENGALI_ALPHABET,
+            WorldType.ARABIC_ALPHABET -> {
+                var bubble = tutorialTargetBubble
+                if (bubble == null || !bubble.active || bubble.y < canvasHeight * 0.2f) {
+                    bubble = bubbles.firstOrNull { it.active && it.y in (canvasHeight * 0.3f)..(canvasHeight * 0.9f) }
+                    tutorialTargetBubble = bubble
+                }
+                if (bubble != null) {
+                    setTutorialTarget(bubble.x, bubble.y, bubble.radius, bubble.radius + getBubbleHitMarginPx())
+                } else {
+                    hasTutorialTarget = false
+                }
+            }
+        }
+    }
+
+    private fun tutorialPrompt(): String = when (worldType) {
+        WorldType.ANIMAL_CHOIR -> "Tap the ${animals[0].species.displayName.lowercase()}!"
+        WorldType.COLOR_RAIN -> "Tap the raindrop!"
+        WorldType.PEEK_A_BOO -> "Tap to peek!"
+        WorldType.STARLIGHT_LULLABY -> "Touch the star!"
+        WorldType.SHAPE_MATCH -> "Tap the ${shapes[0].type.displayName.lowercase()}!"
+        WorldType.BUBBLE_COUNT,
+        WorldType.ENGLISH_ALPHABET,
+        WorldType.BENGALI_ALPHABET,
+        WorldType.ARABIC_ALPHABET -> "Pop the bubble!"
+    }
+
+    private fun announceTutorial(text: String) {
+        activeBannerWord = text
+        bannerAlpha = 1f
+        speechManager.speak(text, englishTags)
+    }
+
+    private fun onTutorialTap(hitTarget: Boolean) {
+        tutorialTapCount++
+        if (hitTarget || tutorialTapCount >= TUTORIAL_TAPS_TO_PASS) {
+            tutorialStage = TutorialStage.CELEBRATING
+            tutorialCelebrateTimer = TUTORIAL_CELEBRATE_SECONDS
+            tutorialPraised = false
+            val cx = if (hasTutorialTarget) tutorialTargetX else canvasWidth / 2f
+            val cy = if (hasTutorialTarget) tutorialTargetY else canvasHeight / 2f
+            spawnParticleBurst(Offset(cx, cy), Color(0xFFFFD166), count = 14, speed = 260f)
+        }
     }
 
     fun getResolvedTimbre(requestedTimbre: SynthTimbre): SynthTimbre {
@@ -257,8 +496,8 @@ class GameSimulation(
             lastProcessedBeatStep = currentStep
         }
 
-        // 3. Auto-Rotate World Timer Step
-        if (isAutoRotateEnabled) {
+        // 3. Auto-Rotate World Timer Step (paused while a first-run tutorial is teaching)
+        if (isAutoRotateEnabled && !isTutorialActive) {
             autoRotateTimer += clampedDt
             if (autoRotateTimer >= 45f) {
                 autoRotateTimer = 0f
@@ -303,6 +542,8 @@ class GameSimulation(
             WorldType.BENGALI_ALPHABET,
             WorldType.ARABIC_ALPHABET -> updateBubbleCount(clampedDt)
         }
+
+        updateTutorial(clampedDt)
     }
 
     private fun updateAnimalChoir(dt: Float) {
@@ -425,12 +666,7 @@ class GameSimulation(
             bubbleSpawnTimer = if (ageMode == AgeMode.INFANT_6_12M) 1.2f else 0.85f
             val margin = canvasWidth * 0.12f
             val rad = if (ageMode == AgeMode.INFANT_6_12M) 56f * density else 46f * density
-            val alphabet = when (worldType) {
-                WorldType.ENGLISH_ALPHABET -> englishAlphabet
-                WorldType.BENGALI_ALPHABET -> bengaliAlphabet
-                WorldType.ARABIC_ALPHABET -> arabicAlphabet
-                else -> null
-            }
+            val alphabet = Alphabets.forWorld(worldType)
 
             for (b in bubbles) {
                 if (!b.active) {
@@ -444,11 +680,11 @@ class GameSimulation(
                     val wobble = Random.nextFloat() * 6.28f
                     if (alphabet != null) {
                         val index = currentAlphabetIndex % alphabet.size
-                        b.resetLabel(px, py, rad, spdY, index + 1, alphabet[index], bubbleColor, wobble)
+                        b.resetLabel(px, py, rad, spdY, index + 1, alphabet[index].glyph, bubbleColor, wobble)
                         currentAlphabetIndex = (index + 1) % alphabet.size
                     } else {
                         b.reset(px, py, rad, spdY, currentBubbleNumber, bubbleColor, wobble)
-                        currentBubbleNumber = if (currentBubbleNumber >= 5) 1 else currentBubbleNumber + 1
+                        currentBubbleNumber = (currentBubbleNumber + 1) % DIGIT_NAMES.size
                     }
                     break
                 }
@@ -472,6 +708,11 @@ class GameSimulation(
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
         spawnRipple(position, pickRippleColor())
 
+        // Evaluate the tutorial hit against the target as it was drawn, before the tap moves anything.
+        val trackTutorial = isTutorialActive && tutorialStage == TutorialStage.HINTING
+        val tutorialHit = trackTutorial && hasTutorialTarget &&
+            hypot(position.x - tutorialTargetX, position.y - tutorialTargetY) <= tutorialHitRadius
+
         when (worldType) {
             WorldType.ANIMAL_CHOIR -> handleAnimalTouch(position, normX)
             WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = false)
@@ -486,6 +727,8 @@ class GameSimulation(
             WorldType.BENGALI_ALPHABET,
             WorldType.ARABIC_ALPHABET -> handleBubbleTouch(position, normX, isDrag = false)
         }
+
+        if (trackTutorial) onTutorialTap(tutorialHit)
     }
 
     fun onPointerMove(pointerId: Long, position: Offset) {
@@ -784,36 +1027,41 @@ class GameSimulation(
                 speed = 220f
             )
 
-            val isAlphabetWorld = worldType in setOf(
-                WorldType.ENGLISH_ALPHABET,
-                WorldType.BENGALI_ALPHABET,
-                WorldType.ARABIC_ALPHABET
-            )
-            val numIdx = if (isAlphabetWorld) {
-                (poppedBubble.number - 1).coerceAtLeast(0)
-            } else {
-                (poppedBubble.number - 1).coerceIn(0, 4)
-            }
-            val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[numIdx * 2 % BabyAudioEngine.PENTATONIC_FREQS.size]
-
-            notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+            val isAlphabetWorld = worldType.isAlphabet
             if (isAlphabetWorld) {
-                announceWord(poppedBubble.label)
+                val index = (poppedBubble.number - 1).coerceAtLeast(0)
+                val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[index % BabyAudioEngine.PENTATONIC_FREQS.size]
+                notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+
+                // Speak the native letter name with the native voice (e.g. Arabic "baa", Bengali "ko").
+                val letter = Alphabets.forWorld(worldType)?.getOrNull(index)
+                val spoken = letter?.spoken ?: poppedBubble.label
+                val display = if (worldType == WorldType.ARABIC_ALPHABET) "${poppedBubble.label}  $spoken" else poppedBubble.label
+                announceWord(display, spoken, worldType.speechLanguageTags)
             } else {
-                val numberNames = arrayOf("One", "Two", "Three", "Four", "Five")
-                val numIdxForName = (poppedBubble.number - 1).coerceIn(0, 4)
-                announceWord("${numberNames[numIdxForName]}!")
+                val digit = poppedBubble.number.coerceIn(0, DIGIT_NAMES.size - 1)
+                val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[digit % BabyAudioEngine.PENTATONIC_FREQS.size]
+                notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+                announceWord("${DIGIT_NAMES[digit]}!")
             }
         } else if (!isDrag) {
             notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.24f, 0.45f)
         }
     }
 
-    private fun announceWord(word: String) {
+    private fun announceWord(
+        word: String,
+        spoken: String = word,
+        languageTags: List<String> = englishTags
+    ) {
         activeBannerWord = word
         bannerAlpha = 1f
-        if (ageMode == AgeMode.TODDLER_12_24M || worldType in setOf(WorldType.PEEK_A_BOO, WorldType.SHAPE_MATCH, WorldType.BUBBLE_COUNT)) {
-            speechManager.speak(word)
+        if (ageMode == AgeMode.TODDLER_12_24M ||
+            worldType == WorldType.PEEK_A_BOO ||
+            worldType == WorldType.SHAPE_MATCH ||
+            worldType.isBubbleWorld
+        ) {
+            speechManager.speak(spoken, languageTags)
         }
     }
 

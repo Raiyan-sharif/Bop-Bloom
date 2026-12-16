@@ -122,6 +122,19 @@ class SynthCore(val sampleRate: Int = 48000) {
     @Volatile
     var isMuted: Boolean = false
 
+    /** Islamic ambience on/off (parent setting). Faded in/out by [IslamicAmbientLayer]. */
+    @Volatile
+    var isIslamicMusicEnabled: Boolean = false
+
+    /** Temporarily silences background music (e.g. wind-down screen) without changing the setting. */
+    @Volatile
+    var isMusicSuspended: Boolean = false
+
+    @Volatile
+    var musicVolume: Float = 0.6f
+
+    private val islamicLayer = IslamicAmbientLayer(sampleRate)
+
     private var sampleInCurrentBeatStep = 0L
 
     fun offerNote(freqHz: Float, timbre: SynthTimbre, volume: Float, durationSeconds: Float): Boolean {
@@ -156,6 +169,13 @@ class SynthCore(val sampleRate: Int = 48000) {
         }
 
         val totalGain = if (isMuted) 0f else (masterVolume.coerceIn(0f, 1f) * focusGain * routeGain * speechGain)
+        // Music ducks twice as hard as game sounds while a word is spoken so letters/numbers stay clear.
+        // The layer glides to this target, so ducking and toggling never click.
+        val musicTarget = if (isMuted || !isIslamicMusicEnabled || isMusicSuspended) {
+            0f
+        } else {
+            masterVolume.coerceIn(0f, 1f) * focusGain * routeGain * musicVolume.coerceIn(0f, 1f) * speechGain * speechGain
+        }
         val samplesPerSixteenth = ((60.0 / bpm.coerceIn(45f, 140f) / 4.0) * sampleRate).toLong()
 
         for (frame in 0 until chunkFrames) {
@@ -198,7 +218,8 @@ class SynthCore(val sampleRate: Int = 48000) {
             }
 
             // Apply master gain and tanh soft limiter capped strictly at MAX_PEAK_CEILING (0.78f)
-            val raw = frameSum * totalGain * 0.70f
+            val music = islamicLayer.nextSample(musicTarget)
+            val raw = (frameSum * totalGain + music) * 0.70f
             val safeRaw = if (raw.isNaN() || raw.isInfinite()) 0f else raw
             val limited = tanh(safeRaw) * MAX_PEAK_CEILING
 

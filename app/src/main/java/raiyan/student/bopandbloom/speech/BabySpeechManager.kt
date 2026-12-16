@@ -1,20 +1,30 @@
 package raiyan.student.bopandbloom.speech
 
 import android.content.Context
+import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import raiyan.student.bopandbloom.audio.BabyAudioEngine
 import java.util.Locale
 
 /**
  * Child-paced Text-to-Speech manager with async initialization, audio ducking,
- * and graceful fallback to visual word pills when TTS is unavailable.
+ * native-language voice selection (Bengali / Arabic letters are never read by the English voice),
+ * phonetic respellings for Bengali vowels and consonants, and graceful fallbacks.
  */
 class BabySpeechManager(
     context: Context,
     private var audioEngine: BabyAudioEngine? = null
 ) {
+    companion object {
+        val DEFAULT_LANGUAGE_TAGS = listOf("bn-BD", "bn-IN", "en-US")
+        private const val DEFAULT_SPEECH_RATE = 0.88f
+        private const val NATIVE_LETTER_SPEECH_RATE = 0.82f
+    }
+
     private var tts: TextToSpeech? = null
+    private var appliedLocale: Locale? = null
 
     @Volatile
     var isReady = false
@@ -26,10 +36,15 @@ class BabySpeechManager(
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val result = tts?.setLanguage(Locale.US)
-                if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
+                val defaultTargetTags = listOf("bn-BD", "bn-IN", "en-US")
+                val locale = resolveLocale(defaultTargetTags) ?: Locale.US
+                val result = tts?.setLanguage(locale)
+                if (isUsable(result)) {
+                    appliedLocale = locale
                     tts?.setPitch(1.15f)
-                    tts?.setSpeechRate(0.88f)
+                    tts?.setSpeechRate(
+                        if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
+                    )
                     setupUtteranceListener()
                     isReady = true
                 } else {
@@ -44,6 +59,11 @@ class BabySpeechManager(
     fun attachAudioEngine(engine: BabyAudioEngine) {
         this.audioEngine = engine
     }
+
+    private fun isUsable(code: Int?): Boolean =
+        code == TextToSpeech.LANG_AVAILABLE ||
+            code == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
+            code == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
 
     private fun setupUtteranceListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -62,10 +82,67 @@ class BabySpeechManager(
         })
     }
 
-    fun speak(word: String): Boolean {
+    /** First installed locale from [tags] (best first), or null when no voice data is installed. */
+    private fun resolveLocale(tags: List<String>): Locale? {
+        val engine = tts ?: return null
+        return try {
+            tags.map { Locale.forLanguageTag(it) }
+                .firstOrNull { isUsable(engine.isLanguageAvailable(it)) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** True when a voice for one of [tags] is installed (parent UI uses this to offer voice install). */
+    fun isLanguageAvailable(tags: List<String>): Boolean = isReady && resolveLocale(tags) != null
+
+    private fun applyLanguage(tags: List<String>): Boolean {
+        val locale = resolveLocale(tags) ?: return false
+        if (appliedLocale == locale) return true
+        val engine = tts ?: return false
+        if (!isUsable(engine.setLanguage(locale))) return false
+        preferNativeVoice(engine, locale)
+        engine.setSpeechRate(
+            if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
+        )
+        appliedLocale = locale
+        return true
+    }
+
+    /** Prefer an installed, offline, exact-locale, highest-quality voice over the engine default. */
+    private fun preferNativeVoice(engine: TextToSpeech, locale: Locale) {
+        try {
+            val best: Voice? = engine.voices
+                ?.filter { voice ->
+                    voice.locale.language == locale.language &&
+                        voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+                }
+                ?.sortedWith(
+                    compareByDescending<Voice> { it.locale == locale }
+                        .thenBy { it.isNetworkConnectionRequired }
+                        .thenByDescending { it.quality }
+                )
+                ?.firstOrNull()
+            if (best != null) engine.setVoice(best)
+        } catch (_: Exception) {
+            // Some engines throw from getVoices(); the language default voice is still native.
+        }
+    }
+
+    fun createInstallVoiceDataIntent(): Intent =
+        Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun speak(word: String): Boolean = speak(word, DEFAULT_LANGUAGE_TAGS)
+
+    fun speak(word: String, languageTags: List<String>): Boolean {
         if (!isReady || isMuted || word.isBlank()) return false
+        if (!applyLanguage(languageTags)) return false
+
+        val targetLocale = appliedLocale ?: Locale.US
+        val speechText = BengaliPronunciationHelper.getSpeechText(word, targetLocale)
+
         val utteranceId = "bop_${System.currentTimeMillis()}"
-        val res = tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val res = tts?.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         return res == TextToSpeech.SUCCESS
     }
 

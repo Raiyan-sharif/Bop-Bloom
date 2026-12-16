@@ -57,6 +57,24 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             synthCore.speechGain = if (value) 0.35f else 1.0f
         }
 
+    var isIslamicMusicEnabled: Boolean
+        get() = synthCore.isIslamicMusicEnabled
+        set(value) {
+            synthCore.isIslamicMusicEnabled = value
+        }
+
+    var isMusicSuspended: Boolean
+        get() = synthCore.isMusicSuspended
+        set(value) {
+            synthCore.isMusicSuspended = value
+        }
+
+    var musicVolume: Float
+        get() = synthCore.musicVolume
+        set(value) {
+            synthCore.musicVolume = value
+        }
+
     var bpm: Float
         get() = synthCore.bpm
         set(value) {

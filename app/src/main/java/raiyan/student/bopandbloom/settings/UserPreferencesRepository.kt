@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -25,7 +26,10 @@ data class UserPreferencesState(
     val sessionTimerMinutes: Int = 0,
     val isAutoRotateEnabled: Boolean = false,
     val defaultTimbre: SynthTimbre = SynthTimbre.MARIMBA,
-    val isHalalModeEnabled: Boolean = false
+    val isHalalModeEnabled: Boolean = false,
+    val isIslamicMusicEnabled: Boolean = false,
+    val musicVolume: Float = 0.6f,
+    val seenTutorialWorlds: Set<WorldType> = emptySet()
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -39,6 +43,9 @@ class UserPreferencesRepository(private val context: Context) {
         val IS_AUTO_ROTATE_ENABLED = booleanPreferencesKey("is_auto_rotate_enabled")
         val DEFAULT_TIMBRE = stringPreferencesKey("default_timbre")
         val IS_HALAL_MODE_ENABLED = booleanPreferencesKey("is_halal_mode_enabled")
+        val IS_ISLAMIC_MUSIC_ENABLED = booleanPreferencesKey("is_islamic_music_enabled")
+        val MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        val SEEN_TUTORIAL_WORLDS = stringSetPreferencesKey("seen_tutorial_worlds")
     }
 
     val userPreferencesFlow: Flow<UserPreferencesState> = context.dataStore.data
@@ -55,7 +62,12 @@ class UserPreferencesRepository(private val context: Context) {
                 sessionTimerMinutes = prefs[Keys.SESSION_TIMER_MINUTES] ?: 0,
                 isAutoRotateEnabled = prefs[Keys.IS_AUTO_ROTATE_ENABLED] ?: false,
                 defaultTimbre = runCatching { SynthTimbre.valueOf(timbreName) }.getOrDefault(SynthTimbre.MARIMBA),
-                isHalalModeEnabled = prefs[Keys.IS_HALAL_MODE_ENABLED] ?: false
+                isHalalModeEnabled = prefs[Keys.IS_HALAL_MODE_ENABLED] ?: false,
+                isIslamicMusicEnabled = prefs[Keys.IS_ISLAMIC_MUSIC_ENABLED] ?: false,
+                musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.6f).coerceIn(0.1f, 1f),
+                seenTutorialWorlds = (prefs[Keys.SEEN_TUTORIAL_WORLDS] ?: emptySet())
+                    .mapNotNull { name -> runCatching { WorldType.valueOf(name) }.getOrNull() }
+                    .toSet()
             )
         }
 
@@ -104,6 +116,30 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setHalalModeEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.IS_HALAL_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setIslamicMusicEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.IS_ISLAMIC_MUSIC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setMusicVolume(volume: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MUSIC_VOLUME] = volume.coerceIn(0.1f, 1f)
+        }
+    }
+
+    suspend fun markTutorialSeen(world: WorldType) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SEEN_TUTORIAL_WORLDS] = (prefs[Keys.SEEN_TUTORIAL_WORLDS] ?: emptySet()) + world.name
+        }
+    }
+
+    suspend fun resetTutorials() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.SEEN_TUTORIAL_WORLDS)
         }
     }
 }

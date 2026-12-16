@@ -42,17 +42,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     init {
+        simulation.isTutorialEnabled = true
+        simulation.onTutorialFinished = { world ->
+            viewModelScope.launch { repository.markTutorialSeen(world) }
+        }
+
         viewModelScope.launch {
+            var lastAppliedWorld: WorldType? = null
             repository.userPreferencesFlow.collect { prefs ->
-                simulation.worldType = prefs.worldType
+                // Only push the world when the saved choice changed, so unrelated settings
+                // (or auto-rotate / tutorial progress saves) never snap the world back.
+                if (prefs.worldType != lastAppliedWorld) {
+                    simulation.worldType = prefs.worldType
+                    lastAppliedWorld = prefs.worldType
+                }
                 simulation.ageMode = prefs.ageMode
                 simulation.defaultTimbre = prefs.defaultTimbre
                 simulation.sessionTimerMinutes = prefs.sessionTimerMinutes
                 simulation.isAutoRotateEnabled = prefs.isAutoRotateEnabled
                 simulation.isHalalModeEnabled = prefs.isHalalModeEnabled
+                simulation.configureTutorial(prefs.seenTutorialWorlds)
 
                 audioEngine.masterVolume = prefs.masterVolume
                 audioEngine.isMuted = prefs.isMuted
+                audioEngine.musicVolume = prefs.musicVolume
+                audioEngine.isIslamicMusicEnabled = prefs.isIslamicMusicEnabled
                 speechManager.isMuted = prefs.isMuted
 
                 _isDataStoreLoaded.value = true
@@ -63,6 +77,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun selectWorld(world: WorldType) {
         viewModelScope.launch {
             repository.setWorldType(world)
+        }
+    }
+
+    fun replayTutorials() {
+        simulation.restartTutorials()
+        viewModelScope.launch {
+            repository.resetTutorials()
+        }
+    }
+
+    fun toggleIslamicMusic(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setIslamicMusicEnabled(enabled)
+        }
+    }
+
+    fun setMusicVolume(volume: Float) {
+        viewModelScope.launch {
+            repository.setMusicVolume(volume)
         }
     }
 
