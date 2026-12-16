@@ -44,17 +44,18 @@ class BengaliPronunciationTest {
     }
 
     @Test
-    fun testEnglishTtsPhoneticRespellings() {
+    fun testEnglishTtsStressedPhoneticRespellings() {
         val enLocale = Locale.US
 
         assertEquals("shaw-ray aw", BengaliPronunciationHelper.getSpeechText("অ", enLocale))
         assertEquals("rosh-shaw ee", BengaliPronunciationHelper.getSpeechText("ই", enLocale))
         assertEquals("deer-gho ee", BengaliPronunciationHelper.getSpeechText("ঈ", enLocale))
-        assertEquals("khon-do to", BengaliPronunciationHelper.getSpeechText("ৎ", enLocale))
-        assertEquals("o-nush-shar", BengaliPronunciationHelper.getSpeechText("ং", enLocale))
-        assertEquals("bi-shor-go", BengaliPronunciationHelper.getSpeechText("ঃ", enLocale))
-        assertEquals("chon-dro-bin-du", BengaliPronunciationHelper.getSpeechText("ঁ", enLocale))
-        assertEquals("ou", BengaliPronunciationHelper.getSpeechText("ঔ", enLocale))
+        assertEquals("KHON-doh TAW", BengaliPronunciationHelper.getSpeechText("ৎ", enLocale))
+        assertEquals("oh-NOOSH-shar", BengaliPronunciationHelper.getSpeechText("ং", enLocale))
+        assertEquals("bee-SHOR-goh", BengaliPronunciationHelper.getSpeechText("ঃ", enLocale))
+        assertEquals("CHON-droh-bin-doo", BengaliPronunciationHelper.getSpeechText("ঁ", enLocale))
+        assertEquals("OH", BengaliPronunciationHelper.getSpeechText("ও", enLocale))
+        assertEquals("OH-oo", BengaliPronunciationHelper.getSpeechText("ঔ", enLocale))
     }
 
     @Test

@@ -4,11 +4,11 @@ import java.util.Locale
 
 /**
  * Phonetically corrected traditional names for Bengali Vowels (স্বরবর্ণ) and Consonants in standard
- * Bangladeshi Bengali (Dhaka accent).
+ * Bangladeshi Bengali (Dhaka accent), with syllable stress support for clear child-paced learning.
  *
  * Provides accurate phonetic respellings for Bengali TTS voices (bn-BD / bn-IN) to prevent common
  * mispronunciations (e.g. "স্বরে" spoken as "sbo-re", "হ্রস্ব" as "hro-sbo"), accurate English TTS
- * phonetic approximations, and SSML <phoneme> tags with IPA specifications.
+ * phonetic approximations with stressed syllables, and SSML <phoneme> tags with IPA specifications.
  */
 object BengaliPronunciationHelper {
 
@@ -31,8 +31,8 @@ object BengaliPronunciationHelper {
         BengaliLetterEntry("ঋ", "ঋ", "ɾi", "রি", "ree"),
         BengaliLetterEntry("এ", "এ", "e", "এ", "ay"),
         BengaliLetterEntry("ঐ", "ঐ", "oi̯", "ওই", "oy"),
-        BengaliLetterEntry("ও", "ও", "o", "ও", "oh"),
-        BengaliLetterEntry("ঔ", "ঔ", "ou̯", "ওউ", "ou"),
+        BengaliLetterEntry("ও", "ও", "o", "ও", "OH"),
+        BengaliLetterEntry("ঔ", "ঔ", "ou̯", "ওউ", "OH-oo"),
 
         // Consonants with common mispronunciations (Standard Bangladeshi Dhaka Accent)
         BengaliLetterEntry("ন", "দন্ত্য ন", "d̪ɔnt̪o nɔ", "দোন্তো নো", "dawn-toh naw"),
@@ -44,17 +44,17 @@ object BengaliPronunciationHelper {
         BengaliLetterEntry("য", "অন্তঃস্থ য", "ɔnt̪ostʰo dʒɔ", "ওন্তোস্থো জো", "on-tos-thoh jaw"),
         BengaliLetterEntry("ড়", "ড-য়ে শূন্য ড়", "ɖɔe ʃunːo ɽɔ", "ডয়ে শুন্নো ড়", "daw-ay shoon-noh raw"),
         BengaliLetterEntry("ঢ", "ঢ-য়ে শূন্য ঢ়", "ɖʱɔe ʃunːo ɽʱɔ", "ঢয়ে শুন্নো ঢ়", "dhaw-ay shoon-noh rhaw"),
-        BengaliLetterEntry("ৎ", "খণ্ড ত", "kʰɔnɖo t̪ɔ", "খন্‌ডো তো", "khon-do to"),
-        BengaliLetterEntry("ং", "অনুস্বার", "onuʃːaɾ", "ওনুশ্‌শার", "o-nush-shar"),
-        BengaliLetterEntry("ঃ", "বিসর্গ", "biʃɔɾgo", "বিশোর্‌গো", "bi-shor-go"),
-        BengaliLetterEntry("ঁ", "চন্দ্রবিন্দু", "tʃɔnd̪robind̪u", "চন্‌দ্রোবিন্‌দু", "chon-dro-bin-du")
+        BengaliLetterEntry("ৎ", "খণ্ড ত", "kʰɔnɖo t̪ɔ", "খন্‌ডো তো", "KHON-doh TAW"),
+        BengaliLetterEntry("ং", "অনুস্বার", "onuʃːaɾ", "ওনুশ্‌শার", "oh-NOOSH-shar"),
+        BengaliLetterEntry("ঃ", "বিসর্গ", "biʃɔɾgo", "বিশোর্‌গো", "bee-SHOR-goh"),
+        BengaliLetterEntry("ঁ", "চন্দ্রবিন্দু", "tʃɔnd̪robind̪u", "চন্‌দ্রোবিন্‌দু", "CHON-droh-bin-doo")
     ).associateBy { it.letter }
 
     /**
      * Resolves the phonetically accurate TTS text to speak for [letterOrText] based on target [locale].
      *
      * - For Bengali locales (bn, bn-BD, bn-IN): returns the Bangladeshi Bengali TTS respelling.
-     * - For English locales (en-US, en-GB, etc.): returns the English phonetic respelling.
+     * - For English locales (en-US, en-GB, etc.): returns the English phonetic respelling with stressed syllables.
      * - If [letterOrText] is not in the letter table, returns [letterOrText] unchanged.
      */
     fun getSpeechText(letterOrText: String, locale: Locale): String {
