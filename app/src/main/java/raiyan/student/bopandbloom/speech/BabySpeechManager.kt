@@ -10,7 +10,7 @@ import java.util.Locale
 
 /**
  * Child-paced Text-to-Speech manager with async initialization, audio ducking,
- * native-language voice selection (Bengali / Arabic letters are never read by the English voice),
+ * soft female native voice selection (Bengali / Arabic / English),
  * phonetic respellings for Bengali vowels and consonants, and graceful fallbacks.
  */
 class BabySpeechManager(
@@ -19,7 +19,8 @@ class BabySpeechManager(
 ) {
     companion object {
         val DEFAULT_LANGUAGE_TAGS = listOf("bn-BD", "bn-IN", "en-US")
-        private const val DEFAULT_SPEECH_RATE = 0.88f
+        private const val FEMALE_SOFT_PITCH = 1.22f
+        private const val DEFAULT_SPEECH_RATE = 0.85f
         private const val NATIVE_LETTER_SPEECH_RATE = 0.82f
     }
 
@@ -41,7 +42,8 @@ class BabySpeechManager(
                 val result = tts?.setLanguage(locale)
                 if (isUsable(result)) {
                     appliedLocale = locale
-                    tts?.setPitch(1.15f)
+                    tts?.let { preferNativeVoice(it, locale) }
+                    tts?.setPitch(FEMALE_SOFT_PITCH)
                     tts?.setSpeechRate(
                         if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
                     )
@@ -102,6 +104,7 @@ class BabySpeechManager(
         val engine = tts ?: return false
         if (!isUsable(engine.setLanguage(locale))) return false
         preferNativeVoice(engine, locale)
+        engine.setPitch(FEMALE_SOFT_PITCH)
         engine.setSpeechRate(
             if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
         )
@@ -109,7 +112,7 @@ class BabySpeechManager(
         return true
     }
 
-    /** Prefer an installed, offline, exact-locale, highest-quality voice over the engine default. */
+    /** Prefer an installed, soft female native voice over the engine default. */
     private fun preferNativeVoice(engine: TextToSpeech, locale: Locale) {
         try {
             val best: Voice? = engine.voices
@@ -118,15 +121,26 @@ class BabySpeechManager(
                         voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
                 }
                 ?.sortedWith(
-                    compareByDescending<Voice> { it.locale == locale }
+                    compareByDescending<Voice> { isFemaleVoice(it) }
+                        .thenByDescending { it.locale == locale }
                         .thenBy { it.isNetworkConnectionRequired }
                         .thenByDescending { it.quality }
                 )
                 ?.firstOrNull()
             if (best != null) engine.setVoice(best)
         } catch (_: Exception) {
-            // Some engines throw from getVoices(); the language default voice is still native.
+            // Some engines throw from getVoices(); default voice with FEMALE_SOFT_PITCH is used as fallback.
         }
+    }
+
+    private fun isFemaleVoice(voice: Voice): Boolean {
+        val name = voice.name.lowercase(Locale.ROOT)
+        return name.contains("female") ||
+            name.contains("f0") || name.contains("f1") ||
+            name.contains("f2") || name.contains("f3") ||
+            name.contains("-a") || name.contains("-c") ||
+            name.contains("wmn") || name.contains("woman") ||
+            name.contains("soft") || name.contains("girl")
     }
 
     fun createInstallVoiceDataIntent(): Intent =
