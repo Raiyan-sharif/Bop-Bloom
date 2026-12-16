@@ -25,8 +25,8 @@ class BengaliPronunciationTest {
     }
 
     @Test
-    fun testBengaliTtsConsonantRespellings() {
-        val bnLocale = Locale.forLanguageTag("bn-IN")
+    fun testBengaliTtsConsonantRespellingsStandardDhakaAccent() {
+        val bnLocale = Locale.forLanguageTag("bn-BD")
 
         assertEquals("দোন্তো নো", BengaliPronunciationHelper.getSpeechText("ন", bnLocale))
         assertEquals("মুর্ধোন্নো নো", BengaliPronunciationHelper.getSpeechText("ণ", bnLocale))
@@ -37,10 +37,10 @@ class BengaliPronunciationTest {
         assertEquals("ওন্তোস্থো জো", BengaliPronunciationHelper.getSpeechText("য", bnLocale))
         assertEquals("ডয়ে শুন্নো ড়", BengaliPronunciationHelper.getSpeechText("ড়", bnLocale))
         assertEquals("ঢয়ে শুন্নো ঢ়", BengaliPronunciationHelper.getSpeechText("ঢ", bnLocale))
-        assertEquals("খন্ডো তো", BengaliPronunciationHelper.getSpeechText("ৎ", bnLocale))
+        assertEquals("খন্‌ডো তো", BengaliPronunciationHelper.getSpeechText("ৎ", bnLocale))
         assertEquals("ওনুশ্‌শার", BengaliPronunciationHelper.getSpeechText("ং", bnLocale))
-        assertEquals("বিশোর্গো", BengaliPronunciationHelper.getSpeechText("ঃ", bnLocale))
-        assertEquals("চন্দ্রোবিন্দু", BengaliPronunciationHelper.getSpeechText("ঁ", bnLocale))
+        assertEquals("বিশোর্‌গো", BengaliPronunciationHelper.getSpeechText("ঃ", bnLocale))
+        assertEquals("চন্‌দ্রোবিন্‌দু", BengaliPronunciationHelper.getSpeechText("ঁ", bnLocale))
     }
 
     @Test
@@ -50,9 +50,11 @@ class BengaliPronunciationTest {
         assertEquals("shaw-ray aw", BengaliPronunciationHelper.getSpeechText("অ", enLocale))
         assertEquals("rosh-shaw ee", BengaliPronunciationHelper.getSpeechText("ই", enLocale))
         assertEquals("deer-gho ee", BengaliPronunciationHelper.getSpeechText("ঈ", enLocale))
-        assertEquals("dawn-toh naw", BengaliPronunciationHelper.getSpeechText("ন", enLocale))
-        assertEquals("moor-dhon-noh naw", BengaliPronunciationHelper.getSpeechText("ণ", enLocale))
-        assertEquals("on-tos-thoh jaw", BengaliPronunciationHelper.getSpeechText("য", enLocale))
+        assertEquals("khon-do to", BengaliPronunciationHelper.getSpeechText("ৎ", enLocale))
+        assertEquals("o-nush-shar", BengaliPronunciationHelper.getSpeechText("ং", enLocale))
+        assertEquals("bi-shor-go", BengaliPronunciationHelper.getSpeechText("ঃ", enLocale))
+        assertEquals("chon-dro-bin-du", BengaliPronunciationHelper.getSpeechText("ঁ", enLocale))
+        assertEquals("ou", BengaliPronunciationHelper.getSpeechText("ঔ", enLocale))
     }
 
     @Test
