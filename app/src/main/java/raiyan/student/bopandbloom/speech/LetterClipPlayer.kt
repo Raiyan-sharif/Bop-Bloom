@@ -21,6 +21,10 @@ class LetterClipPlayer(
     private var requestId = 0
     private var isActive = false
 
+    /** True from the moment a clip is requested until it ends or is cut off. */
+    val isPlaying: Boolean
+        get() = isActive
+
     /** Asset paths of every bundled clip, listed once on first use. */
     private fun index(): Set<String> {
         available?.let { return it }

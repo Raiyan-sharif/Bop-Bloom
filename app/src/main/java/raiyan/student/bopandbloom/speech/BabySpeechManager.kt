@@ -2,6 +2,7 @@ package raiyan.student.bopandbloom.speech
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.AssetManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -19,7 +20,9 @@ import java.util.Locale
  */
 class BabySpeechManager(
     context: Context,
-    private var audioEngine: BabyAudioEngine? = null
+    private var audioEngine: BabyAudioEngine? = null,
+    /** Where recorded letter clips are read from; the app's own assets unless a test supplies others. */
+    clipAssets: AssetManager = context.applicationContext.assets
 ) {
     companion object {
         val DEFAULT_LANGUAGE_TAGS = listOf("bn-BD", "bn-IN", "en-US")
@@ -30,9 +33,13 @@ class BabySpeechManager(
     private var tts: TextToSpeech? = null
     private var appliedLocale: Locale? = null
     private var appliedGender: VoiceGender? = null
-    private val clipPlayer = LetterClipPlayer(context.applicationContext.assets) { playing ->
+    private val clipPlayer = LetterClipPlayer(clipAssets) { playing ->
         audioEngine?.isDuckedBySpeech = playing
     }
+
+    /** True while a recorded letter clip (not the phone's voice) is speaking. Main thread only. */
+    val isClipPlaying: Boolean
+        get() = clipPlayer.isPlaying
 
     @Volatile
     var isReady = false
