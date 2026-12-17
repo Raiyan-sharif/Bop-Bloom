@@ -60,7 +60,7 @@ object BengaliPronunciationHelper {
         BengaliLetterEntry("ঔ", "ঔ", "ou̯", "এটি হলো ওউ", "ow", "ou"),
 
         // Consonants whose names are commonly mispronounced
-        BengaliLetterEntry("ঙ", "উঙো", "uŋo", "উঙো", "ummoo", "ungo"),
+        BengaliLetterEntry("ঙ", "উঙো", "uŋo", "উম্মো", "ummoo", "ungo"),
         BengaliLetterEntry("ঞ", "ইঞ", "ino", "নিয়ো", "nee-yo", "niyo"),
         BengaliLetterEntry("ন", "দন্ত্য ন", "d̪ɔnt̪o nɔ", "দোন্তো নো", "dawn-toh naw", "donto_no"),
         BengaliLetterEntry("ণ", "মূর্ধন্য ণ", "muɾd̪ʱonːo nɔ", "মুর্ধোন্নো নো", "moor-dhon-noh naw", "murdhonno_no"),
@@ -109,7 +109,7 @@ object BengaliPronunciationHelper {
         "এ" to listOf("এএ", "এটি হলো এ", "এএ", "এহ"),
         "ও" to listOf("ওও", "এটি হলো ও"),
         "ঔ" to listOf("ওউ", "এটি হলো ঔ", "ঔউ", "ওউ"),
-        "ঙ" to listOf("উঙো", "উম্মা", "উঙ", "উম্মো"),
+        "ঙ" to listOf("উম্মো", "উম্মা", "উঙ", "উম্মো"),
         "ঞ" to listOf("নিয়ো", "নিও", "ইয়ো", "ইঞ")
     ).mapKeys { norm(it.key) }
 
