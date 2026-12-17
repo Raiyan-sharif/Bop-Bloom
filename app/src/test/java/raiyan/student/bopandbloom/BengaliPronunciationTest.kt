@@ -8,6 +8,15 @@ import java.util.Locale
 class BengaliPronunciationTest {
 
     @Test
+    fun testUngoPronunciation() {
+        val bnLocale = Locale.forLanguageTag("bn-BD")
+        val enLocale = Locale.US
+
+        assertEquals("উঙো।", BengaliPronunciationHelper.getSpeechText("ঙ", bnLocale))
+        assertEquals("ummoo", BengaliPronunciationHelper.getSpeechText("ঙ", enLocale))
+    }
+
+    @Test
     fun testBengaliTtsVowelRespellings() {
         val bnLocale = Locale.forLanguageTag("bn-BD")
 
@@ -18,10 +27,10 @@ class BengaliPronunciationTest {
         assertEquals("রোশশো উ।", BengaliPronunciationHelper.getSpeechText("উ", bnLocale))
         assertEquals("দির্ঘো ঊ।", BengaliPronunciationHelper.getSpeechText("ঊ", bnLocale))
         assertEquals("রি।", BengaliPronunciationHelper.getSpeechText("ঋ", bnLocale))
-        assertEquals("এ।", BengaliPronunciationHelper.getSpeechText("এ", bnLocale))
+        assertEquals("এএ।", BengaliPronunciationHelper.getSpeechText("এ", bnLocale))
         assertEquals("ওই।", BengaliPronunciationHelper.getSpeechText("ঐ", bnLocale))
         assertEquals("ওও।", BengaliPronunciationHelper.getSpeechText("ও", bnLocale))
-        assertEquals("ঔ।", BengaliPronunciationHelper.getSpeechText("ঔ", bnLocale))
+        assertEquals("ওউ।", BengaliPronunciationHelper.getSpeechText("ঔ", bnLocale))
     }
 
     @Test
