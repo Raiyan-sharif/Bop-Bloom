@@ -45,7 +45,7 @@ object BengaliPronunciationHelper {
 
     // Bengali respellings use plain conjuncts (no ZWNJ), which some engines mishandle.
     // English respellings are lowercase: engines may spell out ALL-CAPS words letter by letter.
-    private val LETTER_MAP: Map<String, BengaliLetterEntry> = listOf(
+    private val BASE_ENTRIES: List<BengaliLetterEntry> = listOf(
         // Vowels (স্বরবর্ণ)
         BengaliLetterEntry("অ", "স্বরে অ", "ʃɔɾe ɔ", "শোরে অ", "shaw-ray aw", "shore_o"),
         BengaliLetterEntry("আ", "স্বরে আ", "ʃɔɾe a", "শোরে আ", "shaw-ray ah", "shore_a"),
@@ -56,7 +56,7 @@ object BengaliPronunciationHelper {
         BengaliLetterEntry("ঋ", "ঋ", "ɾi", "রি", "ree", "ri"),
         BengaliLetterEntry("এ", "এ", "e", "এটি হলো এ", "eh", "e"),
         BengaliLetterEntry("ঐ", "ঐ", "oi̯", "ওই", "oy", "oi"),
-        BengaliLetterEntry("ও", "ও", "o", "ও", "oh", "o"),
+        BengaliLetterEntry("ও", "ও", "o", "ও", "oo", "o"),
         BengaliLetterEntry("ঔ", "ঔ", "ou̯", "এটি হলো ওউ", "ow", "ou"),
 
         // Consonants whose names are commonly mispronounced
@@ -73,8 +73,16 @@ object BengaliPronunciationHelper {
         BengaliLetterEntry("ৎ", "খণ্ড ত", "kʰɔnɖo t̪ɔ", "খোন্ডো তো", "khon-doh taw", "khondo_to"),
         BengaliLetterEntry("ং", "অনুস্বার", "onuʃːaɾ", "ওনুশশার", "oh-noosh-shar", "onushshar"),
         BengaliLetterEntry("ঃ", "বিসর্গ", "biʃɔɾgo", "বিশোর্গো", "bee-shor-goh", "bishorgo"),
-        BengaliLetterEntry("ঁ", "চন্দ্রবিন্দু", "tʃɔnd̪robind̪u", "চোন্দ্রোবিন্দু", "chon-droh-bin-doo", "chondrobindu")
-    ).associateBy { norm(it.letter) } // NFC, so precomposed and decomposed ড়/ঢ় both match
+        BengaliLetterEntry("ঁ", "চন্দ্রবিন্দু", "tʃɔnd̪robind̪u", "চোন্দ্রোবিন্দু", "chon-droh-bin-doo", "chondrobindu"),
+
+        // Combined forms as displayed in alphabet sets (e.g. অং, অঃ, অঁ, অৎ)
+        BengaliLetterEntry("অৎ", "খণ্ড ত", "kʰɔnɖo t̪ɔ", "খোন্ডো তো", "khon-doh taw", "khondo_to"),
+        BengaliLetterEntry("অং", "অনুস্বার", "onuʃːaɾ", "ওনুশশার", "oh-noosh-shar", "onushshar"),
+        BengaliLetterEntry("অঃ", "বিসর্গ", "biʃɔɾgo", "বিশোর্গো", "bee-shor-goh", "bishorgo"),
+        BengaliLetterEntry("অঁ", "চন্দ্রবিন্দু", "tʃɔnd̪robind̪u", "চোন্দ্রোবিন্দু", "chon-droh-bin-doo", "chondrobindu")
+    )
+
+    private val LETTER_MAP: Map<String, BengaliLetterEntry> = BASE_ENTRIES.associateBy { norm(it.letter) }
 
     fun getEntry(letter: String): BengaliLetterEntry? = LETTER_MAP[norm(letter)]
 
@@ -90,10 +98,15 @@ object BengaliPronunciationHelper {
      */
     private val BN_CANDIDATES: Map<String, List<String>> = mapOf(
         "ং" to listOf("অনুস্বার", "ওনুশশার", "ওনুশশর", "অনুশ্বার"),
+        "অং" to listOf("অনুস্বার", "ওনুশশার", "ওনুশশর", "অনুশ্বার"),
         "ঃ" to listOf("বিসর্গ", "বিশর্গো", "বিসর্গো", "বিশোরগো"),
+        "অঃ" to listOf("বিসর্গ", "বিশর্গো", "বিসর্গো", "বিশোরগো"),
         "ঁ" to listOf("চন্দ্রবিন্দু", "চন্দ্রোবিন্দু", "চোন্দ্রোবিন্দু", "চনদ্রোবিনদু"),
+        "অঁ" to listOf("চন্দ্রবিন্দু", "চন্দ্রোবিন্দু", "চোন্দ্রোবিন্দু", "চনদ্রোবিনদু"),
+        "ৎ" to listOf("খণ্ড ত", "খোন্ডো তো", "খন্ড ত"),
+        "অৎ" to listOf("খণ্ড ত", "খোন্ডো তো", "খন্ড ত"),
         "এ" to listOf("এ", "এটি হলো এ", "এএ", "এহ"),
-        "ও" to listOf("ওহ", "ও", "ওও", "এটি হলো ও"),
+        "ও" to listOf("ওও", "ওও", "এটি হলো ও"),
         "ঔ" to listOf("ঔ", "এটি হলো ঔ", "ঔউ", "ওউ"),
         "ঞ" to listOf("নিয়ো", "নিও", "ইয়ো", "ইঞ")
     ).mapKeys { norm(it.key) }
@@ -123,7 +136,7 @@ object BengaliPronunciationHelper {
     fun testCandidates(tts: TextToSpeech, letter: String) {
         val candidates = BN_CANDIDATES[norm(letter)] ?: return
         val numbers = listOf("এক", "দুই", "তিন", "চার", "পাঁচ", "ছয়")
-        tts.setSpeechRate(0.9f)
+        tts.setSpeechRate(1.1f)
         tts.stop()
         candidates.forEachIndexed { i, text ->
             tts.speak("${numbers.getOrElse(i) { "${i + 1}" }}।", TextToSpeech.QUEUE_ADD, null, "num_$i")
