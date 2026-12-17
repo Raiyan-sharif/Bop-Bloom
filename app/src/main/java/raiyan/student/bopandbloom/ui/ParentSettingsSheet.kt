@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.DisplayMode
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 
@@ -55,6 +56,7 @@ fun ParentSettingsSheet(
     isIslamicMusicEnabled: Boolean,
     musicVolume: Float,
     selectedVoiceGender: VoiceGender,
+    selectedDisplayMode: DisplayMode,
     needsVoiceInstall: Boolean,
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
@@ -69,6 +71,7 @@ fun ParentSettingsSheet(
     onToggleIslamicMusic: (Boolean) -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
     onSelectVoiceGender: (VoiceGender) -> Unit,
+    onSelectDisplayMode: (DisplayMode) -> Unit,
     onInstallVoice: () -> Unit,
     onReplayTutorial: () -> Unit,
     onSelectSessionTimer: (Int) -> Unit,
@@ -138,7 +141,7 @@ fun ParentSettingsSheet(
                     FilterChip(
                         selected = world == selectedWorld,
                         onClick = { onSelectWorld(world) },
-                        label = { Text(world.title) }
+                        label = { Text("${world.emoji} ${world.title}") }
                     )
                 }
             }
@@ -161,6 +164,31 @@ fun ParentSettingsSheet(
                     Text("Install voice data")
                 }
             }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 1b. Floating or show-all display for the alphabet and color worlds
+            Text(
+                text = "Letters & Colors Display",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DisplayMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = mode == selectedDisplayMode,
+                        onClick = { onSelectDisplayMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+            Text(
+                text = "${selectedDisplayMode.description} Applies to the English, Bengali and Arabic alphabets and Color Rain.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
 
             Spacer(modifier = Modifier.height(18.dp))
 

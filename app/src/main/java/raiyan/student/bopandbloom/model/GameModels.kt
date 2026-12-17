@@ -1,24 +1,29 @@
 package raiyan.student.bopandbloom.model
 
 import androidx.compose.ui.graphics.Color
+import raiyan.student.bopandbloom.audio.SynthCore
 import raiyan.student.bopandbloom.audio.SynthTimbre
 
-enum class WorldType(val title: String, val subtitle: String) {
-    ANIMAL_CHOIR("Animal Choir", "Tap animals to build a joyful musical band"),
-    COLOR_RAIN("Color Rain", "Catch falling raindrops to grow colorful flowers"),
-    PEEK_A_BOO("Peek-a-Boo Grove", "Tap wiggling hiding spots to discover friends"),
-    STARLIGHT_LULLABY("Starlight Lullaby", "Trace glowing constellations at a calm 60 BPM"),
-    SHAPE_MATCH("Shape & Pattern Bloom", "Tap glowing shapes to bloom & learn shape names"),
-    BUBBLE_COUNT("Bubble Pop & Count", "Pop floating bubbles to count the digits 0 to 9 with chimes"),
-    ENGLISH_ALPHABET("English Alphabet", "Pop every bubble to learn A to Z"),
-    BENGALI_ALPHABET("Bengali Alphabet", "Pop every bubble to hear the Bengali letters in a native voice"),
-    ARABIC_ALPHABET("Arabic Alphabet", "Pop every bubble to hear the Arabic letter names in a native voice");
+enum class WorldType(val title: String, val subtitle: String, val emoji: String) {
+    ANIMAL_CHOIR("Animal Choir", "Tap animals to build a joyful musical band", "🐮"),
+    COLOR_RAIN("Color Rain", "Catch falling raindrops to grow colorful flowers", "🌈"),
+    PEEK_A_BOO("Peek-a-Boo Grove", "Tap wiggling hiding spots to discover friends", "🙈"),
+    STARLIGHT_LULLABY("Starlight Lullaby", "Trace glowing constellations at a calm 60 BPM", "⭐"),
+    SHAPE_MATCH("Shape & Pattern Bloom", "Tap glowing shapes to bloom & learn shape names", "🔷"),
+    BUBBLE_COUNT("Bubble Pop & Count", "Pop floating bubbles to count the digits 0 to 9 with chimes", "🔢"),
+    ENGLISH_ALPHABET("English Alphabet", "Pop every bubble to learn A to Z", "🔤"),
+    BENGALI_ALPHABET("Bengali Alphabet", "Pop every bubble to hear the Bengali letters in a native voice", "অ"),
+    ARABIC_ALPHABET("Arabic Alphabet", "Pop every bubble to hear the Arabic letter names in a native voice", "ع");
 
     val isAlphabet: Boolean
         get() = this == ENGLISH_ALPHABET || this == BENGALI_ALPHABET || this == ARABIC_ALPHABET
 
     val isBubbleWorld: Boolean
         get() = this == BUBBLE_COUNT || isAlphabet
+
+    /** Worlds that can show every letter or color at once instead of floating ones. */
+    val supportsStaticDisplay: Boolean
+        get() = isAlphabet || this == COLOR_RAIN
 
     /** Preferred TTS locales for this world's words, best first. */
     val speechLanguageTags: List<String>
@@ -41,6 +46,12 @@ enum class AgeMode(val label: String, val description: String) {
 enum class VoiceGender(val label: String) {
     FEMALE("Female"),
     MALE("Male")
+}
+
+/** Parent choice for the alphabet and color worlds. */
+enum class DisplayMode(val label: String, val description: String) {
+    FLOATING("Floating", "Letters float up in bubbles and colors fall as raindrops to catch."),
+    STATIC("Show All", "Every letter or color stays on screen. Tap or slide a finger to hear each one.")
 }
 
 enum class AnimalSpecies(
@@ -103,17 +114,45 @@ data class AnimalActor(
     var beatPulse: Float = 0f
 )
 
-enum class DropColor(
-    val label: String,
-    val pastel: Color,
-    val highContrast: Color,
+/**
+ * Named colors at their standard sRGB values (the CSS named colors), so the color on screen is
+ * the color that is spoken. Brown is CSS "saddlebrown": CSS "brown" (#A52A2A) is a red-brown.
+ */
+enum class DropColor(val label: String, val color: Color) {
+    RED("Red", Color(0xFFFF0000)),
+    ORANGE("Orange", Color(0xFFFFA500)),
+    YELLOW("Yellow", Color(0xFFFFFF00)),
+    GREEN("Green", Color(0xFF008000)),
+    BLUE("Blue", Color(0xFF0000FF)),
+    PURPLE("Purple", Color(0xFF800080)),
+    PINK("Pink", Color(0xFFFFC0CB)),
+    BROWN("Brown", Color(0xFF8B4513)),
+    BLACK("Black", Color(0xFF000000)),
+    WHITE("White", Color(0xFFFFFFFF)),
+    GRAY("Gray", Color(0xFF808080)),
+    CYAN("Cyan", Color(0xFF00FFFF)),
+    MAGENTA("Magenta", Color(0xFFFF00FF)),
+    LIME("Lime", Color(0xFF00FF00)),
+    MAROON("Maroon", Color(0xFF800000)),
+    NAVY("Navy", Color(0xFF000080)),
+    OLIVE("Olive", Color(0xFF808000)),
+    TEAL("Teal", Color(0xFF008080)),
+    VIOLET("Violet", Color(0xFFEE82EE)),
+    INDIGO("Indigo", Color(0xFF4B0082)),
+    TURQUOISE("Turquoise", Color(0xFF40E0D0)),
+    GOLD("Gold", Color(0xFFFFD700)),
+    SILVER("Silver", Color(0xFFC0C0C0)),
+    BEIGE("Beige", Color(0xFFF5F5DC)),
+    SKY_BLUE("Sky Blue", Color(0xFF87CEEB)),
+    CORAL("Coral", Color(0xFFFF7F50)),
+    SALMON("Salmon", Color(0xFFFA8072)),
+    LAVENDER("Lavender", Color(0xFFE6E6FA)),
+    TAN("Tan", Color(0xFFD2B48C)),
+    CRIMSON("Crimson", Color(0xFFDC143C));
+
+    /** Each color chimes on its own pentatonic note. */
     val freqHz: Float
-) {
-    RED("Red", Color(0xFFFF8FA3), Color(0xFFFF1744), 261.63f),
-    YELLOW("Yellow", Color(0xFFFFD166), Color(0xFFFFEA00), 293.66f),
-    BLUE("Blue", Color(0xFF72EFDD), Color(0xFF2979FF), 329.63f),
-    GREEN("Green", Color(0xFF80ED99), Color(0xFF00E676), 392.00f),
-    PURPLE("Purple", Color(0xFFC77DFF), Color(0xFFD500F9), 440.00f)
+        get() = SynthCore.PENTATONIC_FREQS[ordinal % SynthCore.PENTATONIC_FREQS.size]
 }
 
 class Raindrop(

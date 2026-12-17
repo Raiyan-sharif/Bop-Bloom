@@ -48,6 +48,12 @@ class GameSimulation(
         private val DIGIT_NAMES = arrayOf(
             "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"
         )
+
+        const val MAX_STATIC_ITEMS = 64
+        /** Idle breathing of the chart tiles, far below the 3 Hz photosensitivity limit. */
+        const val STATIC_IDLE_WAVE_HZ = 0.4f
+        private const val STATIC_PRESS_DECAY_PER_SECOND = 2.4f
+        private const val MAX_POINTER_SLOTS = 32
     }
 
     private val englishTags = listOf("en-US")
@@ -68,10 +74,59 @@ class GameSimulation(
                 for (bubble in bubbles) {
                     bubble.active = false
                 }
+                resetStaticTiles()
                 stopTutorial()
                 evaluateTutorial()
             }
         }
+
+    /** Parent setting: letters and colors either float (bubbles, raindrops) or all stay on screen. */
+    var displayMode: DisplayMode = DisplayMode.FLOATING
+        set(value) {
+            if (field == value) return
+            field = value
+            for (bubble in bubbles) bubble.active = false
+            for (drop in raindrops) drop.active = false
+            for (flower in flowers) flower.active = false
+            bubbleSpawnTimer = 0f
+            rainSpawnTimer = 0f
+            currentAlphabetIndex = 0
+            resetStaticTiles()
+            tutorialTargetBubble = null
+            tutorialTargetDrop = null
+            hasTutorialTarget = false
+        }
+
+    val isStaticDisplay: Boolean
+        get() = displayMode == DisplayMode.STATIC && worldType.supportsStaticDisplay
+
+    val staticItemCount: Int
+        get() = when {
+            !isStaticDisplay -> 0
+            worldType == WorldType.COLOR_RAIN -> DropColor.entries.size
+            else -> Alphabets.forWorld(worldType)?.size ?: 0
+        }
+
+    /** Arabic charts read right to left. */
+    val isStaticRightToLeft: Boolean
+        get() = worldType == WorldType.ARABIC_ALPHABET
+
+    var staticCols = 1
+        private set
+    var staticRows = 1
+        private set
+    var staticCellWidth = 0f
+        private set
+    var staticCellHeight = 0f
+        private set
+    var staticLeft = 0f
+        private set
+    var staticTop = 0f
+        private set
+
+    /** Per-tile tap animation: 1 right after a tap, easing back to 0. */
+    val staticPress = FloatArray(MAX_STATIC_ITEMS)
+    private val lastStaticTileSlots = IntArray(MAX_POINTER_SLOTS) { -1 }
 
     var ageMode: AgeMode by mutableStateOf(AgeMode.TODDLER_12_24M)
     var defaultTimbre: SynthTimbre by mutableStateOf(SynthTimbre.MARIMBA)
@@ -185,7 +240,6 @@ class GameSimulation(
     private var currentAlphabetIndex = 0
 
     // Pointer rate-limiting: max 15 Hz retrigger per PointerId (66 ms threshold)
-    private val MAX_POINTER_SLOTS = 32
     private val pointerIdSlots = LongArray(MAX_POINTER_SLOTS) { -1L }
     private val pointerLastNanosSlots = LongArray(MAX_POINTER_SLOTS) { 0L }
     private val lastConnectedStarSlots = IntArray(MAX_POINTER_SLOTS) { -1 }
@@ -215,6 +269,112 @@ class GameSimulation(
         sessionElapsedSeconds = 0f
         screenDimAlpha = 0f
         sessionPhase = SessionPhase.PLAYING
+    }
+
+    /** Fits every item on one screen, using the column count that gives the largest tiles. */
+    fun layoutStaticGrid() {
+        val count = staticItemCount
+        if (count == 0) return
+        val marginX = canvasWidth * 0.025f
+        // Leaves the top band free for the spoken-word banner and the parent lock
+        val top = maxOf(canvasHeight * 0.20f, canvasHeight * 0.04f + 64f * density)
+        val areaWidth = (canvasWidth - marginX * 2f).coerceAtLeast(1f)
+        val areaHeight = (canvasHeight - top - canvasHeight * 0.025f).coerceAtLeast(1f)
+
+        var bestCols = 1
+        var bestSide = 0f
+        for (cols in 1..count) {
+            val rows = (count + cols - 1) / cols
+            val side = minOf(areaWidth / cols, areaHeight / rows)
+            if (side > bestSide) {
+                bestSide = side
+                bestCols = cols
+            }
+        }
+        staticCols = bestCols
+        staticRows = (count + bestCols - 1) / bestCols
+        staticCellWidth = areaWidth / staticCols
+        staticCellHeight = areaHeight / staticRows
+        staticLeft = marginX
+        staticTop = top
+    }
+
+    private fun staticItemsInRow(row: Int): Int =
+        if (row == staticRows - 1) staticItemCount - row * staticCols else staticCols
+
+    /** A shorter last row is centered. */
+    private fun staticRowInset(itemsInRow: Int): Float =
+        (staticCols - itemsInRow) * staticCellWidth * 0.5f
+
+    fun staticTileCenterX(index: Int): Float {
+        val itemsInRow = staticItemsInRow(index / staticCols)
+        val col = index % staticCols
+        val visualCol = if (isStaticRightToLeft) itemsInRow - 1 - col else col
+        return staticLeft + staticRowInset(itemsInRow) + (visualCol + 0.5f) * staticCellWidth
+    }
+
+    fun staticTileCenterY(index: Int): Float =
+        staticTop + (index / staticCols + 0.5f) * staticCellHeight
+
+    /** Tile under the point, or -1 above the chart. Points beside or below it snap to the nearest tile. */
+    fun staticTileIndexAt(x: Float, y: Float): Int {
+        if (staticItemCount == 0 || staticCellWidth <= 0f || staticCellHeight <= 0f) return -1
+        if (y < staticTop - staticCellHeight * 0.1f) return -1
+        val row = ((y - staticTop) / staticCellHeight).toInt().coerceIn(0, staticRows - 1)
+        val itemsInRow = staticItemsInRow(row)
+        val visualCol = ((x - staticLeft - staticRowInset(itemsInRow)) / staticCellWidth).toInt()
+            .coerceIn(0, itemsInRow - 1)
+        val col = if (isStaticRightToLeft) itemsInRow - 1 - visualCol else visualCol
+        return row * staticCols + col
+    }
+
+    private fun resetStaticTiles() {
+        staticPress.fill(0f)
+        lastStaticTileSlots.fill(-1)
+    }
+
+    private fun updateStaticChart(dt: Float) {
+        layoutStaticGrid()
+        for (i in 0 until staticItemCount) {
+            if (staticPress[i] > 0f) {
+                staticPress[i] = (staticPress[i] - dt * STATIC_PRESS_DECAY_PER_SECOND).coerceAtLeast(0f)
+            }
+        }
+    }
+
+    private fun handleStaticTouch(pointerId: Long, pos: Offset, normX: Float, isDrag: Boolean) {
+        layoutStaticGrid()
+        val slot = getOrCreatePointerSlot(pointerId)
+        val index = staticTileIndexAt(pos.x, pos.y)
+        if (index < 0) {
+            lastStaticTileSlots[slot] = -1
+            if (!isDrag) {
+                notePlayer.playPentatonicAt(normX, getResolvedTimbre(defaultTimbre), 0.24f, 0.45f)
+            }
+            return
+        }
+        // A sliding finger speaks each tile once, as it is entered
+        if (isDrag && lastStaticTileSlots[slot] == index) return
+        lastStaticTileSlots[slot] = index
+        activateStaticTile(index)
+    }
+
+    private fun activateStaticTile(index: Int) {
+        staticPress[index] = 1f
+        val center = Offset(staticTileCenterX(index), staticTileCenterY(index))
+        val burst = if (ageMode == AgeMode.INFANT_6_12M) 6 else 10
+        // Density-scaled so the sparkles clear the tile quickly instead of covering the letter
+        val burstSpeed = 170f * density
+        if (worldType == WorldType.COLOR_RAIN) {
+            val color = DropColor.entries[index]
+            spawnParticleBurst(center, color.color, burst, burstSpeed)
+            notePlayer.playFrequency(color.freqHz * 1.5f, getResolvedTimbre(SynthTimbre.MARIMBA), 0.36f, 0.5f)
+            announceWord(color.label)
+        } else {
+            val letter = Alphabets.forWorld(worldType)?.getOrNull(index) ?: return
+            spawnParticleBurst(center, Color(0xFFFFD166), burst, burstSpeed)
+            announceLetter(index, letter.glyph)
+        }
     }
 
     /** Applies the persisted "tutorial already seen" set and starts/stops the current world's tutorial. */
@@ -310,6 +470,16 @@ class GameSimulation(
     }
 
     private fun refreshTutorialTarget() {
+        if (isStaticDisplay) {
+            layoutStaticGrid()
+            setTutorialTarget(
+                staticTileCenterX(0),
+                staticTileCenterY(0),
+                minOf(staticCellWidth, staticCellHeight) * 0.5f,
+                maxOf(staticCellWidth, staticCellHeight) * 0.5f
+            )
+            return
+        }
         when (worldType) {
             WorldType.ANIMAL_CHOIR -> {
                 val animal = animals[0]
@@ -369,7 +539,13 @@ class GameSimulation(
         }
     }
 
-    private fun tutorialPrompt(): String = when (worldType) {
+    private fun tutorialPrompt(): String = when {
+        isStaticDisplay && worldType == WorldType.COLOR_RAIN -> "Tap a color!"
+        isStaticDisplay -> "Tap a letter!"
+        else -> floatingTutorialPrompt()
+    }
+
+    private fun floatingTutorialPrompt(): String = when (worldType) {
         WorldType.ANIMAL_CHOIR -> "Tap the ${animals[0].species.displayName.lowercase()}!"
         WorldType.COLOR_RAIN -> "Tap the raindrop!"
         WorldType.PEEK_A_BOO -> "Tap to peek!"
@@ -533,14 +709,16 @@ class GameSimulation(
         // 6. World-specific updates
         when (worldType) {
             WorldType.ANIMAL_CHOIR -> updateAnimalChoir(clampedDt)
-            WorldType.COLOR_RAIN -> updateColorRain(clampedDt)
+            WorldType.COLOR_RAIN ->
+                if (isStaticDisplay) updateStaticChart(clampedDt) else updateColorRain(clampedDt)
             WorldType.PEEK_A_BOO -> updatePeekABoo(clampedDt)
             WorldType.STARLIGHT_LULLABY -> updateStarlight(clampedDt)
             WorldType.SHAPE_MATCH -> updateShapeMatch(clampedDt)
             WorldType.BUBBLE_COUNT -> updateBubbleCount(clampedDt)
             WorldType.ENGLISH_ALPHABET,
             WorldType.BENGALI_ALPHABET,
-            WorldType.ARABIC_ALPHABET -> updateBubbleCount(clampedDt)
+            WorldType.ARABIC_ALPHABET ->
+                if (isStaticDisplay) updateStaticChart(clampedDt) else updateBubbleCount(clampedDt)
         }
 
         updateTutorial(clampedDt)
@@ -715,7 +893,9 @@ class GameSimulation(
 
         when (worldType) {
             WorldType.ANIMAL_CHOIR -> handleAnimalTouch(position, normX)
-            WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = false)
+            WorldType.COLOR_RAIN ->
+                if (isStaticDisplay) handleStaticTouch(pointerId, position, normX, isDrag = false)
+                else handleRainTouch(position, normX, isDrag = false)
             WorldType.PEEK_A_BOO -> handlePeekABooTouch(position, normX)
             WorldType.STARLIGHT_LULLABY -> {
                 setConnectedStarForPointer(pointerId, -1)
@@ -725,7 +905,9 @@ class GameSimulation(
             WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = false)
             WorldType.ENGLISH_ALPHABET,
             WorldType.BENGALI_ALPHABET,
-            WorldType.ARABIC_ALPHABET -> handleBubbleTouch(position, normX, isDrag = false)
+            WorldType.ARABIC_ALPHABET ->
+                if (isStaticDisplay) handleStaticTouch(pointerId, position, normX, isDrag = false)
+                else handleBubbleTouch(position, normX, isDrag = false)
         }
 
         if (trackTutorial) onTutorialTap(tutorialHit)
@@ -736,6 +918,10 @@ class GameSimulation(
         if (shouldRateLimitPointer(pointerId)) return
 
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
+        if (isStaticDisplay) {
+            handleStaticTouch(pointerId, position, normX, isDrag = true)
+            return
+        }
         when (worldType) {
             WorldType.COLOR_RAIN -> handleRainTouch(position, normX, isDrag = true)
             WorldType.STARLIGHT_LULLABY -> handleStarlightTouch(pointerId, position, normX, isInitialTap = false)
@@ -786,6 +972,7 @@ class GameSimulation(
                 pointerIdSlots[i] = -1L
                 pointerLastNanosSlots[i] = 0L
                 lastConnectedStarSlots[i] = -1
+                lastStaticTileSlots[i] = -1
                 break
             }
         }
@@ -854,11 +1041,7 @@ class GameSimulation(
         }
 
         if (poppedDrop != null) {
-            val col = if (ageMode == AgeMode.INFANT_6_12M) {
-                poppedDrop.colorType.highContrast
-            } else {
-                poppedDrop.colorType.pastel
-            }
+            val col = poppedDrop.colorType.color
             spawnRipple(Offset(poppedDrop.x, poppedDrop.y), col)
             spawnParticleBurst(
                 Offset(poppedDrop.x, poppedDrop.y),
@@ -1027,17 +1210,8 @@ class GameSimulation(
                 speed = 220f
             )
 
-            val isAlphabetWorld = worldType.isAlphabet
-            if (isAlphabetWorld) {
-                val index = (poppedBubble.number - 1).coerceAtLeast(0)
-                val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[index % BabyAudioEngine.PENTATONIC_FREQS.size]
-                notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
-
-                // Speak the native letter name with the native voice (e.g. Arabic "baa", Bengali "ko").
-                val letter = Alphabets.forWorld(worldType)?.getOrNull(index)
-                val spoken = letter?.spoken ?: poppedBubble.label
-                val display = if (worldType == WorldType.ARABIC_ALPHABET) "${poppedBubble.label}  $spoken" else poppedBubble.label
-                announceWord(display, spoken, worldType.speechLanguageTags)
+            if (worldType.isAlphabet) {
+                announceLetter((poppedBubble.number - 1).coerceAtLeast(0), poppedBubble.label)
             } else {
                 val digit = poppedBubble.number.coerceIn(0, DIGIT_NAMES.size - 1)
                 val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[digit % BabyAudioEngine.PENTATONIC_FREQS.size]
@@ -1047,6 +1221,16 @@ class GameSimulation(
         } else if (!isDrag) {
             notePlayer.playPentatonicAt(normX, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.24f, 0.45f)
         }
+    }
+
+    /** Chimes and speaks one alphabet letter in its native voice (e.g. Arabic "baa", Bengali "ko"). */
+    private fun announceLetter(index: Int, glyph: String) {
+        val baseFreq = BabyAudioEngine.PENTATONIC_FREQS[index % BabyAudioEngine.PENTATONIC_FREQS.size]
+        notePlayer.playFrequency(baseFreq, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+        val spoken = Alphabets.forWorld(worldType)?.getOrNull(index)?.spoken ?: glyph
+        activeBannerWord = if (worldType == WorldType.ARABIC_ALPHABET) "$glyph  $spoken" else glyph
+        bannerAlpha = 1f
+        speechManager.speakLetter(glyph, spoken, worldType.speechLanguageTags)
     }
 
     private fun announceWord(
@@ -1059,7 +1243,8 @@ class GameSimulation(
         if (ageMode == AgeMode.TODDLER_12_24M ||
             worldType == WorldType.PEEK_A_BOO ||
             worldType == WorldType.SHAPE_MATCH ||
-            worldType.isBubbleWorld
+            worldType.isBubbleWorld ||
+            isStaticDisplay
         ) {
             speechManager.speak(spoken, languageTags)
         }

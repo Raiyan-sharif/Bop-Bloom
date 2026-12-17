@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.DisplayMode
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 
@@ -31,6 +32,7 @@ data class UserPreferencesState(
     val isIslamicMusicEnabled: Boolean = false,
     val musicVolume: Float = 0.6f,
     val voiceGender: VoiceGender = VoiceGender.FEMALE,
+    val displayMode: DisplayMode = DisplayMode.FLOATING,
     val seenTutorialWorlds: Set<WorldType> = emptySet()
 )
 
@@ -48,6 +50,7 @@ class UserPreferencesRepository(private val context: Context) {
         val IS_ISLAMIC_MUSIC_ENABLED = booleanPreferencesKey("is_islamic_music_enabled")
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
+        val DISPLAY_MODE = stringPreferencesKey("display_mode")
         val SEEN_TUTORIAL_WORLDS = stringSetPreferencesKey("seen_tutorial_worlds")
     }
 
@@ -70,6 +73,8 @@ class UserPreferencesRepository(private val context: Context) {
                 musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.6f).coerceIn(0.1f, 1f),
                 voiceGender = runCatching { VoiceGender.valueOf(prefs[Keys.VOICE_GENDER] ?: "") }
                     .getOrDefault(VoiceGender.FEMALE),
+                displayMode = runCatching { DisplayMode.valueOf(prefs[Keys.DISPLAY_MODE] ?: "") }
+                    .getOrDefault(DisplayMode.FLOATING),
                 seenTutorialWorlds = (prefs[Keys.SEEN_TUTORIAL_WORLDS] ?: emptySet())
                     .mapNotNull { name -> runCatching { WorldType.valueOf(name) }.getOrNull() }
                     .toSet()
@@ -139,6 +144,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setVoiceGender(gender: VoiceGender) {
         context.dataStore.edit { prefs ->
             prefs[Keys.VOICE_GENDER] = gender.name
+        }
+    }
+
+    suspend fun setDisplayMode(mode: DisplayMode) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_MODE] = mode.name
         }
     }
 

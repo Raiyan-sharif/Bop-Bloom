@@ -18,6 +18,13 @@ interface WordSpeaker {
 
     /** Speaks [word] with a voice for one of [languageTags] (best first). Defaults to [speak]. */
     fun speak(word: String, languageTags: List<String>): Boolean = speak(word)
+
+    /**
+     * Speaks one alphabet letter: a recorded clip for [glyph] when the app has one,
+     * otherwise [spoken] by voice. Defaults to the voice.
+     */
+    fun speakLetter(glyph: String, spoken: String, languageTags: List<String>): Boolean =
+        speak(spoken, languageTags)
 }
 
 interface GameClock {
@@ -47,6 +54,10 @@ class SpeechManagerWordSpeaker(private val speechManager: BabySpeechManager) : W
 
     override fun speak(word: String, languageTags: List<String>): Boolean {
         return speechManager.speak(word, languageTags)
+    }
+
+    override fun speakLetter(glyph: String, spoken: String, languageTags: List<String>): Boolean {
+        return speechManager.speakLetter(glyph, spoken, languageTags)
     }
 }
 

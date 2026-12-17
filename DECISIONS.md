@@ -59,3 +59,20 @@
 - Completes when the target is tapped or after 3 taps anywhere; the tutorial never blocks normal play. Unfinished tutorials time out after 40 s and are not saved, so they return next time.
 - Auto-rotate pauses while a tutorial teaches. The ViewModel only applies the saved world when it changes so progress saves never snap the world back.
 - Disabled by default in `GameSimulation` (enabled by `GameViewModel`) so unit tests stay deterministic.
+
+## 11. Show All Charts and Accurate Colors
+- `DisplayMode` (Parent Controls) switches the three alphabets and Color Rain between Floating (bubbles, raindrops) and Show All (a chart). Other worlds ignore it. `GameSimulation.isStaticDisplay` is the single switch read by update, touch handling, the tutorial and the renderer.
+- The chart fits every item on one screen: `layoutStaticGrid` picks the column count that gives the largest tiles, centers a short last row, and lays Arabic out right to left. The top band stays free for the word banner and the parent lock.
+- Showing everything costs target size. On a 914 x 411 dp phone tiles are about 97 dp (English), 87 dp (Arabic, colors) and 67 dp (Bengali, 50 letters), which is below the 96 dp infant guarantee of section 7 for all but English. To compensate, any touch beside or below the chart snaps to the nearest tile, and Floating keeps the large targets.
+- A tile speaks on tap and once each time a sliding finger enters it. Chart tiles always speak, including colors in Infant mode.
+- `DropColor` is 30 named colors at the CSS named-color sRGB values (the one exception: Brown is `saddlebrown`, since CSS `brown` is a red-brown). The same value is used in both age modes; drops, petals and swatches get a neutral outline so white, black and pale colors stay visible. Chart swatches are drawn flat on a neutral background, with no sheen, so the color is not altered.
+- Renderer text paints, brushes and palettes are file-level and reused, so the chart allocates nothing per tile per frame.
+
+## 12. Recorded Letter Clips and Unified Unicode Handling
+- Letter pronunciation is a fixed set (50 Bengali, 28 Arabic, 26 English), so recordings are the accurate answer: identical on every phone, offline, and independent of the installed TTS voice. Speech-recognition models (for example Vosk) transcribe speech and cannot produce it, and a bundled neural TTS engine would add far more size without guaranteeing better single-letter pronunciation.
+- `WordSpeaker.speakLetter(glyph, spoken, languageTags)` carries the glyph so `BabySpeechManager` can play a clip, falling back to TTS for letters without one. Clips can therefore be added gradually, and with no clips the app behaves exactly as before.
+- Clips live in `assets/letters/<language>/[female|male]/<key>.<mp3|ogg|m4a|wav>`. Assets are used instead of `res/raw` because the file names are built at runtime from code points (invisible to the resource shrinker) and assets allow language and voice sub-folders.
+- `<key>` is the letter's normalized Unicode code points in hex (`ক` is `u0995`, `ب` is `u0628`, `ড়` is `u09a1_u09bc`), so one naming rule covers every script. `LETTER_CLIPS.md` is the generated file list, and a unit test fails if it stops matching `Alphabets`.
+- `UnicodeLetters.normalize` is the one normalization for all scripts: it drops invisible joiners, direction marks, the dotted circle, tatweel and whitespace, then applies NFKC. A letter therefore matches whether Bengali ড় arrives precomposed or decomposed, or Arabic arrives as presentation forms. `BengaliPronunciationHelper` uses the same function.
+- Voice setting: the selected voice's recording plays as recorded; a shared recording is lowered for Male; the other voice's recording is pitch-shifted as a last resort (`LetterClips.resolve`).
+- `LetterClipPlayer` reuses one `MediaPlayer` with `prepareAsync`, so nothing blocks the frame loop; a new letter or any TTS word cuts off the clip, and game sounds duck while it plays.

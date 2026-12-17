@@ -31,6 +31,7 @@ import raiyan.student.bopandbloom.engine.NotePlayer
 import raiyan.student.bopandbloom.engine.SessionPhase
 import raiyan.student.bopandbloom.engine.WordSpeaker
 import raiyan.student.bopandbloom.model.AgeMode
+import raiyan.student.bopandbloom.model.DisplayMode
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 import raiyan.student.bopandbloom.ui.GameCanvasScreen
@@ -297,7 +298,8 @@ class GameUiTest {
 
     private fun showParentControls(
         onExitApp: () -> Unit = {},
-        onSelectVoiceGender: (VoiceGender) -> Unit = {}
+        onSelectVoiceGender: (VoiceGender) -> Unit = {},
+        onSelectDisplayMode: (DisplayMode) -> Unit = {}
     ) {
         composeTestRule.setContent {
             BopAndBloomTheme {
@@ -311,6 +313,7 @@ class GameUiTest {
                     isIslamicMusicEnabled = false,
                     musicVolume = 0.6f,
                     selectedVoiceGender = VoiceGender.FEMALE,
+                    selectedDisplayMode = DisplayMode.FLOATING,
                     needsVoiceInstall = false,
                     sessionTimerMinutes = 0,
                     isAutoRotateEnabled = false,
@@ -325,6 +328,7 @@ class GameUiTest {
                     onToggleIslamicMusic = {},
                     onMusicVolumeChange = {},
                     onSelectVoiceGender = onSelectVoiceGender,
+                    onSelectDisplayMode = onSelectDisplayMode,
                     onInstallVoice = {},
                     onReplayTutorial = {},
                     onSelectSessionTimer = {},
@@ -357,6 +361,16 @@ class GameUiTest {
         composeTestRule.onNodeWithText("Female").performScrollTo().assertIsDisplayed().assertIsSelected()
         composeTestRule.onNodeWithText("Male").performScrollTo().assertIsNotSelected().performClick()
         assertEquals(VoiceGender.MALE, selected)
+    }
+
+    @Test
+    fun verifyParentControlsOffersFloatingAndShowAllDisplay() {
+        var selected: DisplayMode? = null
+        showParentControls(onSelectDisplayMode = { selected = it })
+
+        composeTestRule.onNodeWithText("Floating").performScrollTo().assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithText("Show All").performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(DisplayMode.STATIC, selected)
     }
 
     @Test

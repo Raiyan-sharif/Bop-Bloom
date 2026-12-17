@@ -6,13 +6,16 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import raiyan.student.bopandbloom.audio.BabyAudioEngine
+import raiyan.student.bopandbloom.model.Alphabets
 import raiyan.student.bopandbloom.model.VoiceGender
+import raiyan.student.bopandbloom.model.WorldType
 import java.util.Locale
 
 /**
- * Child-paced Text-to-Speech manager with async initialization, audio ducking,
- * parent-selectable female (soft, default) or male native voice (Bengali / Arabic / English),
- * phonetic respellings for Bengali vowels and consonants, and graceful fallbacks.
+ * Child-paced speech: recorded letter clips when the app bundles them, otherwise Text-to-Speech
+ * with async initialization, audio ducking, a parent-selectable female (soft, default) or male
+ * native voice (Bengali / Arabic / English), phonetic respellings for Bengali vowels and
+ * consonants, and graceful fallbacks.
  */
 class BabySpeechManager(
     context: Context,
@@ -27,6 +30,9 @@ class BabySpeechManager(
     private var tts: TextToSpeech? = null
     private var appliedLocale: Locale? = null
     private var appliedGender: VoiceGender? = null
+    private val clipPlayer = LetterClipPlayer(context.applicationContext.assets) { playing ->
+        audioEngine?.isDuckedBySpeech = playing
+    }
 
     @Volatile
     var isReady = false
@@ -156,6 +162,7 @@ class BabySpeechManager(
 
     fun speak(word: String, languageTags: List<String>): Boolean {
         if (!isReady || isMuted || word.isBlank()) return false
+        clipPlayer.stop()
         if (!applyLanguage(languageTags)) return false
 
         val targetLocale = appliedLocale ?: Locale.US
@@ -166,7 +173,34 @@ class BabySpeechManager(
         return res == TextToSpeech.SUCCESS
     }
 
+    private fun clipLanguage(languageTags: List<String>): String =
+        Locale.forLanguageTag(languageTags.firstOrNull() ?: "en").language
+
+    /**
+     * Speaks one alphabet letter. A recorded clip for [glyph] is played when the app bundles one
+     * (it needs no installed voice); otherwise [spoken] is read by the phone's voice.
+     */
+    fun speakLetter(glyph: String, spoken: String, languageTags: List<String>): Boolean {
+        if (isMuted) return false
+        if (clipPlayer.play(clipLanguage(languageTags), glyph, voiceGender)) {
+            try {
+                tts?.stop()
+            } catch (_: Exception) {
+            }
+            return true
+        }
+        return speak(spoken, languageTags)
+    }
+
+    /** True when every letter of [world]'s alphabet has a recorded clip. */
+    fun hasClipsForAllLetters(world: WorldType): Boolean {
+        val letters = Alphabets.forWorld(world) ?: return false
+        val language = clipLanguage(world.speechLanguageTags)
+        return letters.all { clipPlayer.has(language, it.glyph) }
+    }
+
     fun shutdown() {
+        clipPlayer.release()
         if (!isReady && tts == null) return
         isReady = false
         audioEngine?.isDuckedBySpeech = false

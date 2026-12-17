@@ -5,7 +5,6 @@ import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.util.Log
-import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -34,14 +33,12 @@ object BengaliPronunciationHelper {
     private const val TAG = "BengaliTTS"
 
     /**
-     * Cleans a letter before lookup: NFC-normalizes it and removes characters that UIs often add
-     * around signs like ঃ and ঁ so they display (dotted circle ◌, zero-width joiners, BOM, spaces).
-     * Without this, "◌ঃ" or "ঁ‍" would not match, and TTS would be handed a bare sign,
-     * which it reads as silence.
+     * Cleans a letter before lookup with the app-wide [UnicodeLetters] normalization, which also
+     * removes characters that UIs often add around signs like ঃ and ঁ so they display (dotted
+     * circle ◌, zero-width joiners, BOM, spaces). Without this, "◌ঃ" or "ঁ‍" would not match,
+     * and TTS would be handed a bare sign, which it reads as silence.
      */
-    private val INVISIBLES = Regex("[\\u25CC\\u200B\\u200C\\u200D\\uFEFF\\s]")
-    private fun norm(s: String): String =
-        Normalizer.normalize(s.replace(INVISIBLES, ""), Normalizer.Form.NFC)
+    private fun norm(s: String): String = UnicodeLetters.normalize(s)
 
     private fun codePoints(s: String): String =
         s.codePoints().toArray().joinToString(" ") { "U+%04X".format(it) }

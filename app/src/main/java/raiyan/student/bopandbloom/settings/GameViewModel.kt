@@ -17,6 +17,7 @@ import raiyan.student.bopandbloom.engine.SpeechManagerWordSpeaker
 import raiyan.student.bopandbloom.engine.SystemGameClock
 import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.model.Alphabets
+import raiyan.student.bopandbloom.model.DisplayMode
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 import raiyan.student.bopandbloom.speech.BabySpeechManager
@@ -63,6 +64,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 simulation.sessionTimerMinutes = prefs.sessionTimerMinutes
                 simulation.isAutoRotateEnabled = prefs.isAutoRotateEnabled
                 simulation.isHalalModeEnabled = prefs.isHalalModeEnabled
+                simulation.displayMode = prefs.displayMode
                 simulation.configureTutorial(prefs.seenTutorialWorlds)
 
                 audioEngine.masterVolume = prefs.masterVolume
@@ -144,12 +146,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectDisplayMode(mode: DisplayMode) {
+        viewModelScope.launch {
+            repository.setDisplayMode(mode)
+        }
+    }
+
     fun selectVoiceGender(gender: VoiceGender) {
         speechManager.voiceGender = gender
         // Speak a sample in the current world's language so the parent hears the choice
         val world = simulation.worldType
-        val sample = if (world.needsNativeVoice) Alphabets.forWorld(world)?.firstOrNull()?.spoken else null
-        speechManager.speak(sample ?: "Hello!", world.speechLanguageTags)
+        val letter = if (world.needsNativeVoice) Alphabets.forWorld(world)?.firstOrNull() else null
+        if (letter != null) {
+            speechManager.speakLetter(letter.glyph, letter.spoken, world.speechLanguageTags)
+        } else {
+            speechManager.speak("Hello!", world.speechLanguageTags)
+        }
         viewModelScope.launch {
             repository.setVoiceGender(gender)
         }

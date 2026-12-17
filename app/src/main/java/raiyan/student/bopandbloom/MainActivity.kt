@@ -125,7 +125,8 @@ class MainActivity : ComponentActivity() {
                     if (showParentSheet) {
                         val needsVoiceInstall = remember(prefs.worldType, voiceCheckTick) {
                             prefs.worldType.needsNativeVoice &&
-                                !viewModel.speechManager.isLanguageAvailable(prefs.worldType.speechLanguageTags)
+                                !viewModel.speechManager.isLanguageAvailable(prefs.worldType.speechLanguageTags) &&
+                                !viewModel.speechManager.hasClipsForAllLetters(prefs.worldType)
                         }
                         ParentSettingsSheet(
                             selectedWorld = prefs.worldType,
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
                             isIslamicMusicEnabled = prefs.isIslamicMusicEnabled,
                             musicVolume = prefs.musicVolume,
                             selectedVoiceGender = prefs.voiceGender,
+                            selectedDisplayMode = prefs.displayMode,
                             needsVoiceInstall = needsVoiceInstall,
                             sessionTimerMinutes = prefs.sessionTimerMinutes,
                             isAutoRotateEnabled = prefs.isAutoRotateEnabled,
@@ -151,6 +153,7 @@ class MainActivity : ComponentActivity() {
                             onToggleIslamicMusic = { enabled -> viewModel.toggleIslamicMusic(enabled) },
                             onMusicVolumeChange = { vol -> viewModel.setMusicVolume(vol) },
                             onSelectVoiceGender = { gender -> viewModel.selectVoiceGender(gender) },
+                            onSelectDisplayMode = { mode -> viewModel.selectDisplayMode(mode) },
                             onInstallVoice = { openVoiceDataInstaller() },
                             onReplayTutorial = { viewModel.replayTutorials() },
                             onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },

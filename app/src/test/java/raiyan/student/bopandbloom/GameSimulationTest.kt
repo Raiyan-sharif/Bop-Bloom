@@ -38,6 +38,7 @@ class FakeNotePlayer : NotePlayer {
 class FakeWordSpeaker : WordSpeaker {
     val spokenWords = mutableListOf<String>()
     val spokenLanguageTags = mutableListOf<List<String>>()
+    val spokenGlyphs = mutableListOf<String>()
 
     override fun speak(word: String): Boolean {
         spokenWords.add(word)
@@ -47,6 +48,11 @@ class FakeWordSpeaker : WordSpeaker {
     override fun speak(word: String, languageTags: List<String>): Boolean {
         spokenLanguageTags.add(languageTags)
         return speak(word)
+    }
+
+    override fun speakLetter(glyph: String, spoken: String, languageTags: List<String>): Boolean {
+        spokenGlyphs.add(glyph)
+        return speak(spoken, languageTags)
     }
 }
 

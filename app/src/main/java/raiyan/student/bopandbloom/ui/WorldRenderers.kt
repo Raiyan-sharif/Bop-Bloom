@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.engine.TutorialStage
@@ -24,11 +25,38 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
+// Paints, brushes and palettes are reused across frames; all drawing happens on the UI thread.
+private val glyphPaint = Paint().apply {
+    isAntiAlias = true
+    textAlign = Paint.Align.CENTER
+    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+}
+private val labelPaint = Paint().apply {
+    isAntiAlias = true
+    textAlign = Paint.Align.CENTER
+    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+}
+private val glyphBounds = android.graphics.Rect()
+private val softSkyBrush = Brush.verticalGradient(listOf(Color(0xFFDFF3FF), Color(0xFFF7FBFF)))
+private val INK = Color(0xFF1E293B)
+private val TILE_COLORS = arrayOf(
+    Color(0xFFEF476F), Color(0xFFF78C35), Color(0xFF22B573), Color(0xFF06A6D4),
+    Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFF3B82F6), Color(0xFF14A89A)
+)
+private val TILE_COLORS_HIGH_CONTRAST = arrayOf(
+    Color(0xFFFFEA00), Color(0xFF00E5FF), Color(0xFFFFFFFF), Color(0xFF00E676)
+)
+private val BACKDROP_COLORS = arrayOf(
+    Color(0xFF9BF6FF), Color(0xFFFFD6A5), Color(0xFFCAFFBF), Color(0xFFBDB2FF)
+)
+
 fun DrawScope.renderGameWorld(sim: GameSimulation) {
     val isHighContrast = sim.ageMode == AgeMode.INFANT_6_12M
     val d = sim.density
 
-    when (sim.worldType) {
+    if (sim.isStaticDisplay) {
+        drawStaticChart(sim, isHighContrast)
+    } else when (sim.worldType) {
         WorldType.ANIMAL_CHOIR -> drawAnimalChoirWorld(sim, isHighContrast)
         WorldType.COLOR_RAIN -> drawColorRainWorld(sim, isHighContrast)
         WorldType.PEEK_A_BOO -> drawPeekABooWorld(sim, isHighContrast)
@@ -66,7 +94,7 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
 
     // Floating spoken vocabulary banner (12-24m mode & Peek-a-Boo & Shapes & Bubbles)
     if (sim.bannerAlpha > 0.02f && sim.activeBannerWord.isNotEmpty()) {
-        drawWordPill(sim.activeBannerWord, sim.bannerAlpha, isHighContrast)
+        drawWordPill(sim.activeBannerWord, sim.bannerAlpha, isHighContrast, d)
     }
 
     // Gentle Session Wind-Down Screen Dimming
@@ -237,10 +265,12 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
         drawCircle(cloudColor, 52f * d, Offset(cx + 44f * d, cy + 10f * d))
     }
 
-    // Falling raindrops
+    // Falling raindrops in their true color; the outline keeps white, black and pale drops visible
+    val dropOutline = Stroke(width = (if (isHC) 5f else 2.5f) * d)
+    val dropOutlineColor = if (isHC) Color.White else INK.copy(alpha = 0.5f)
     for (drop in sim.raindrops) {
         if (!drop.active) continue
-        val c = if (isHC) drop.colorType.highContrast else drop.colorType.pastel
+        val c = drop.colorType.color
         val swayX = drop.x + sin(drop.wobblePhase) * 8f * d
         val r = drop.radius
         val dropPath = Path().apply {
@@ -258,16 +288,16 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
             close()
         }
         drawPath(dropPath, c)
-        if (isHC) {
-            drawPath(dropPath, Color.White, style = Stroke(width = 5f * d))
-        }
+        drawPath(dropPath, dropOutlineColor, style = dropOutline)
     }
 
     // Sprouted flowers on the meadow
     val groundY = h * 0.85f
+    val petalOutline = Stroke(width = 1.5f * d)
+    val petalOutlineColor = if (isHC) Color.White.copy(alpha = 0.7f) else INK.copy(alpha = 0.3f)
     for (flower in sim.flowers) {
         if (!flower.active) continue
-        val c = if (isHC) flower.colorType.highContrast else flower.colorType.pastel
+        val c = flower.colorType.color
         val p = flower.bloomProgress
         val stemTopY = groundY - 68f * p * d
         val sway = sin(flower.swayPhase) * 6f * d
@@ -284,6 +314,7 @@ private fun DrawScope.drawColorRainWorld(sim: GameSimulation, isHC: Boolean) {
             val px = flower.x + sway + cos(ang) * petalR * 1.1f
             val py = stemTopY + sin(ang) * petalR * 1.1f
             drawCircle(c, petalR, Offset(px, py))
+            drawCircle(petalOutlineColor, petalR, Offset(px, py), style = petalOutline)
         }
         drawCircle(Color(0xFFFFD166), petalR * 0.75f, Offset(flower.x + sway, stemTopY))
     }
@@ -498,46 +529,207 @@ private fun DrawScope.drawBubbleCountWorld(sim: GameSimulation, isHC: Boolean) {
     if (isHC) {
         drawRect(Color(0xFF020617))
     } else {
-        drawRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFF0F9FF)))
-        )
+        drawRect(brush = softSkyBrush)
+        drawSoftBackdrop(sim.elapsedTime, d)
     }
+
+    val rimStroke = Stroke(width = (if (isHC) 6f else 4f) * d)
+    glyphPaint.color = if (isHC) android.graphics.Color.WHITE else 0xFF1E293B.toInt()
+    if (isHC) glyphPaint.clearShadowLayer() else glyphPaint.setShadowLayer(4f * d, 0f, 0f, android.graphics.Color.WHITE)
 
     for (b in sim.bubbles) {
         if (!b.active) continue
         val bx = b.x + sin(b.wobblePhase) * 10f * d
         val by = b.y
         val r = b.radius
+        val center = Offset(bx, by)
 
-        drawCircle(
-            color = b.color.copy(alpha = if (isHC) 0.35f else 0.25f),
-            radius = r,
-            center = Offset(bx, by)
-        )
-        drawCircle(
-            color = if (isHC) Color.White else b.color,
-            radius = r,
-            center = Offset(bx, by),
-            style = Stroke(width = if (isHC) 6f * d else 4f * d)
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.6f),
-            radius = r * 0.22f,
-            center = Offset(bx - r * 0.38f, by - r * 0.38f)
-        )
+        // Glassy bubble: tinted body, lighter core, deeper rim and two highlights
+        drawCircle(b.color.copy(alpha = if (isHC) 0.35f else 0.5f), r, center)
+        if (!isHC) {
+            drawCircle(Color.White.copy(alpha = 0.28f), r * 0.78f, Offset(bx - r * 0.08f, by - r * 0.10f))
+        }
+        drawCircle(if (isHC) Color.White else lerp(b.color, INK, 0.25f), r, center, style = rimStroke)
+        drawCircle(Color.White.copy(alpha = 0.8f), r * 0.20f, Offset(bx - r * 0.40f, by - r * 0.42f))
+        drawCircle(Color.White.copy(alpha = 0.6f), r * 0.08f, Offset(bx - r * 0.12f, by - r * 0.64f))
 
-        drawIntoCanvas { canvas ->
-            val paint = Paint().apply {
-                isAntiAlias = true
-                textAlign = Paint.Align.CENTER
-                textSize = r * 1.05f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                color = if (isHC) android.graphics.Color.WHITE else android.graphics.Color.DKGRAY
-            }
-            val bubbleText = b.label.ifEmpty { b.number.toString() }
-            canvas.nativeCanvas.drawText(bubbleText, bx, by + r * 0.35f, paint)
+        drawCenteredGlyph(b.label.ifEmpty { b.number.toString() }, bx, by, r * 1.05f, r * 1.5f)
+    }
+}
+
+/** Large color discs drifting very slowly (about 0.04 Hz) behind the bubbles and the letter chart. */
+private fun DrawScope.drawSoftBackdrop(time: Float, d: Float) {
+    for (i in 0 until 7) {
+        val drift = sin(time * 0.25f + i * 1.7f) * 18f * d
+        drawCircle(
+            color = BACKDROP_COLORS[i % BACKDROP_COLORS.size].copy(alpha = 0.22f),
+            radius = (48f + (i % 3) * 24f) * d,
+            center = Offset(
+                size.width * (0.07f + i * 0.145f) + drift,
+                size.height * (0.22f + (i * 37 % 60) / 100f) + drift * 0.6f
+            )
+        )
+    }
+}
+
+/** Draws [text] centered on its real ink bounds, shrunk to fit [maxWidth]. Uses [glyphPaint]. */
+private fun DrawScope.drawCenteredGlyph(text: String, cx: Float, cy: Float, textSize: Float, maxWidth: Float) {
+    glyphPaint.textSize = textSize
+    val width = glyphPaint.measureText(text)
+    if (width > maxWidth && width > 0f) glyphPaint.textSize = textSize * maxWidth / width
+    glyphPaint.getTextBounds(text, 0, text.length, glyphBounds)
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.drawText(text, cx, cy - glyphBounds.exactCenterY(), glyphPaint)
+    }
+}
+
+/** "Show All" chart: every letter or color on one screen, each tile tappable. */
+private fun DrawScope.drawStaticChart(sim: GameSimulation, isHC: Boolean) {
+    val d = sim.density
+    val isColors = sim.worldType == WorldType.COLOR_RAIN
+    sim.layoutStaticGrid()
+
+    if (isHC) {
+        drawRect(Color(0xFF020617))
+    } else if (isColors) {
+        // Neutral backdrop so every swatch is seen as its true color
+        drawRect(Color(0xFFF4F6F8))
+    } else {
+        drawRect(brush = softSkyBrush)
+        drawSoftBackdrop(sim.elapsedTime, d)
+    }
+
+    val cellW = sim.staticCellWidth
+    val cellH = sim.staticCellHeight
+    val letters = Alphabets.forWorld(sim.worldType)
+    val borderStroke = Stroke(width = (if (isHC) 4f else 2f) * d)
+    val pressStroke = Stroke(width = 5f * d)
+    val wavePhase = 2f * PI.toFloat() * GameSimulation.STATIC_IDLE_WAVE_HZ * sim.elapsedTime
+
+    glyphPaint.color = if (isHC) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    if (isHC) glyphPaint.clearShadowLayer() else glyphPaint.setShadowLayer(3f * d, 0f, 1.5f * d, 0x66000000)
+    labelPaint.color = if (isHC) android.graphics.Color.WHITE else 0xFF1E293B.toInt()
+
+    for (i in 0 until sim.staticItemCount) {
+        val cx = sim.staticTileCenterX(i)
+        val cy = sim.staticTileCenterY(i)
+        val press = sim.staticPress[i]
+        // Tiles breathe gently and pop when tapped
+        val scale = 1f + 0.018f * sin(wavePhase + i * 0.55f) + 0.12f * press
+
+        if (isColors) {
+            drawColorTile(DropColor.entries[i], cx, cy, cellW, cellH, scale, press, isHC, d, borderStroke, pressStroke)
+        } else if (letters != null) {
+            drawLetterTile(letters[i].glyph, i, cx, cy, cellW, cellH, scale, press, isHC, d, borderStroke, pressStroke)
         }
     }
+}
+
+private fun DrawScope.drawLetterTile(
+    glyph: String,
+    index: Int,
+    cx: Float,
+    cy: Float,
+    cellW: Float,
+    cellH: Float,
+    scale: Float,
+    press: Float,
+    isHC: Boolean,
+    d: Float,
+    borderStroke: Stroke,
+    pressStroke: Stroke
+) {
+    val w = cellW * 0.86f * scale
+    val h = cellH * 0.86f * scale
+    val topLeft = Offset(cx - w / 2f, cy - h / 2f)
+    val tileSize = Size(w, h)
+    val corner = CornerRadius(minOf(w, h) * 0.24f)
+    val fill = if (isHC) {
+        TILE_COLORS_HIGH_CONTRAST[index % TILE_COLORS_HIGH_CONTRAST.size]
+    } else {
+        TILE_COLORS[index % TILE_COLORS.size]
+    }
+
+    if (!isHC) {
+        drawRoundRect(Color.Black.copy(alpha = 0.16f), Offset(topLeft.x, topLeft.y + 4f * d), tileSize, corner)
+    }
+    drawRoundRect(fill, topLeft, tileSize, corner)
+    if (!isHC) {
+        // Soft sheen across the upper half
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.18f),
+            topLeft = Offset(topLeft.x + w * 0.06f, topLeft.y + h * 0.05f),
+            size = Size(w * 0.88f, h * 0.42f),
+            cornerRadius = CornerRadius(minOf(w, h) * 0.20f)
+        )
+    }
+    drawRoundRect(Color.White.copy(alpha = if (isHC) 1f else 0.6f), topLeft, tileSize, corner, style = borderStroke)
+    drawPressRing(topLeft, tileSize, corner, press, isHC, d, pressStroke)
+
+    drawCenteredGlyph(glyph, cx, cy, minOf(h * 0.60f, w * 0.78f), w * 0.80f)
+}
+
+private fun DrawScope.drawColorTile(
+    color: DropColor,
+    cx: Float,
+    cy: Float,
+    cellW: Float,
+    cellH: Float,
+    scale: Float,
+    press: Float,
+    isHC: Boolean,
+    d: Float,
+    borderStroke: Stroke,
+    pressStroke: Stroke
+) {
+    val labelH = cellH * 0.22f
+    val w = cellW * 0.84f * scale
+    val h = (cellH - labelH) * 0.86f * scale
+    val topLeft = Offset(cx - w / 2f, cy - labelH / 2f - h / 2f)
+    val swatchSize = Size(w, h)
+    val corner = CornerRadius(minOf(w, h) * 0.24f)
+
+    if (!isHC) {
+        drawRoundRect(Color.Black.copy(alpha = 0.16f), Offset(topLeft.x, topLeft.y + 4f * d), swatchSize, corner)
+    }
+    // The swatch stays flat, with no sheen or tint, so the color is shown exactly
+    drawRoundRect(color.color, topLeft, swatchSize, corner)
+    drawRoundRect(
+        color = if (isHC) Color.White else INK.copy(alpha = 0.45f),
+        topLeft = topLeft,
+        size = swatchSize,
+        cornerRadius = corner,
+        style = borderStroke
+    )
+    drawPressRing(topLeft, swatchSize, corner, press, isHC, d, pressStroke)
+
+    labelPaint.textSize = minOf(labelH * 0.70f, cellW * 0.20f)
+    val labelWidth = labelPaint.measureText(color.label)
+    val maxWidth = cellW * 0.96f
+    if (labelWidth > maxWidth) labelPaint.textSize *= maxWidth / labelWidth
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.drawText(color.label, cx, cy + cellH / 2f - labelH * 0.30f, labelPaint)
+    }
+}
+
+private fun DrawScope.drawPressRing(
+    topLeft: Offset,
+    tileSize: Size,
+    corner: CornerRadius,
+    press: Float,
+    isHC: Boolean,
+    d: Float,
+    pressStroke: Stroke
+) {
+    if (press <= 0.01f) return
+    val grow = 4f * d
+    drawRoundRect(
+        color = (if (isHC) Color.White else Color(0xFFFFB703)).copy(alpha = press.coerceIn(0f, 1f)),
+        topLeft = Offset(topLeft.x - grow, topLeft.y - grow),
+        size = Size(tileSize.width + grow * 2f, tileSize.height + grow * 2f),
+        cornerRadius = CornerRadius(corner.x + grow),
+        style = pressStroke
+    )
 }
 
 private fun DrawScope.drawTutorialHint(sim: GameSimulation, isHC: Boolean) {
@@ -647,28 +839,37 @@ private fun DrawScope.drawTutorialCelebration(progress: Float, center: Offset, r
     drawPath(starPath, Color.White.copy(alpha = fade), style = Stroke(width = 5f * d))
 }
 
-private fun DrawScope.drawWordPill(word: String, alpha: Float, isHC: Boolean) {
-    val pillW = (word.length * 34f + 120f).coerceIn(240f, size.width * 0.75f)
-    val pillH = 92f
-    val left = (size.width - pillW) * 0.5f
-    val top = size.height * 0.08f
+private fun DrawScope.drawWordPill(word: String, alpha: Float, isHC: Boolean, d: Float) {
+    val pillH = minOf(48f * d, size.height * 0.16f)
+    labelPaint.textSize = pillH * 0.58f
+    val maxTextWidth = size.width * 0.75f - pillH
+    var textWidth = labelPaint.measureText(word)
+    if (textWidth > maxTextWidth && textWidth > 0f) {
+        labelPaint.textSize *= maxTextWidth / textWidth
+        textWidth = maxTextWidth
+    }
+    val pillW = maxOf(textWidth + pillH, pillH * 2.2f)
+    val topLeft = Offset((size.width - pillW) * 0.5f, size.height * 0.04f)
+    val pillSize = Size(pillW, pillH)
+    val corner = CornerRadius(pillH / 2f)
 
+    if (!isHC) {
+        drawRoundRect(Color.Black.copy(alpha = alpha * 0.18f), Offset(topLeft.x, topLeft.y + 3f * d), pillSize, corner)
+    }
+    drawRoundRect((if (isHC) Color.White else Color(0xFF2B2D42)).copy(alpha = alpha * 0.94f), topLeft, pillSize, corner)
     drawRoundRect(
-        color = (if (isHC) Color.White else Color(0xFF2B2D42)).copy(alpha = alpha * 0.92f),
-        topLeft = Offset(left, top),
-        size = Size(pillW, pillH),
-        cornerRadius = CornerRadius(46f, 46f)
+        color = (if (isHC) Color(0xFFFFEA00) else Color(0xFFFFD166)).copy(alpha = alpha),
+        topLeft = topLeft,
+        size = pillSize,
+        cornerRadius = corner,
+        style = Stroke(width = 3f * d)
     )
 
+    labelPaint.color = if (isHC) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    labelPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+    val baseline = topLeft.y + pillH / 2f - (labelPaint.ascent() + labelPaint.descent()) / 2f
     drawIntoCanvas { canvas ->
-        val paint = Paint().apply {
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            textSize = 48f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            color = if (isHC) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-            this.alpha = (alpha * 255).toInt().coerceIn(0, 255)
-        }
-        canvas.nativeCanvas.drawText(word, size.width * 0.5f, top + pillH * 0.67f, paint)
+        canvas.nativeCanvas.drawText(word, size.width * 0.5f, baseline, labelPaint)
     }
+    labelPaint.alpha = 255
 }

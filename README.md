@@ -11,15 +11,21 @@
   - `IslamicAmbientLayer`: Optional calm "nasheed-style" background generated in code (soft vocal hum drone + gentle duff at 60 BPM; no instruments, lyrics, or recordings). Mixed inside `SynthCore`, fades in/out click-free, and ducks hard while words are spoken.
   - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
   - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
-- **`speech/`**: `BabySpeechManager` providing child-paced Text-to-Speech, speech audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing.
+- **`speech/`**: `BabySpeechManager` providing child-paced speech: recorded letter clips when the app bundles them (`LetterClips`, `LetterClipPlayer`; file list in `LETTER_CLIPS.md`), otherwise Text-to-Speech with audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing. `UnicodeLetters` is the single Unicode normalization used for every script.
 - **`engine/`**: `GameSimulation` pure Kotlin engine using abstractions (`NotePlayer`, `WordSpeaker`, `GameClock`), preallocated object pools (`TouchRipple`, `SplashParticle`, `Raindrop`, `Flower`, `ConstellationEdge`), 15 Hz pointer rate-limiting, session wind-down timer (`SessionPhase`), auto-rotating worlds, and the once-per-world first-run baby tutorial (`TutorialStage`).
-- **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`) and the `Alphabets` letter data (glyph + native spoken name).
+- **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `DisplayMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`) and the `Alphabets` letter data (glyph + native spoken name). `DropColor` holds 30 named colors at their standard sRGB values.
 - **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences, including music and tutorial-seen state) and `GameViewModel` managing state survival across configuration changes and process death.
 - **`ui/`**: `GameCanvasScreen`, `WorldRenderers` (including the tutorial hand/halo overlay), `ParentSettingsSheet`, `ParentGateConfirmationDialog`, and `WindDownScreen` using adaptive Compose vector graphics.
 - **`:baselineprofile`**: Macrobenchmark module generating Baseline Profiles for fast app startup and smooth 60 fps play.
 
 ### Play Worlds
 Animal Choir, Color Rain, Peek-a-Boo Grove, Starlight Lullaby, Shape & Pattern Bloom, **Bubble Pop & Count (digits 0–9)**, **English Alphabet (A–Z)**, **Bengali Alphabet (50 letters)**, and **Arabic Alphabet (28 letters, spoken by letter name)**. Bengali and Arabic use the device's native TTS voice; if the voice data is missing, Parent Controls shows an **Install voice data** button.
+
+### Floating or Show All
+The **Letters & Colors Display** setting in Parent Controls applies to the three alphabets and Color Rain. **Floating** keeps the bubbles and raindrops. **Show All** puts every letter (or all 30 colors) on one screen as a chart: tap a tile, or slide a finger across tiles, to hear each one. The Arabic chart runs right to left.
+
+### Recorded Letter Clips
+Alphabet letters can be spoken by recordings instead of the phone's voice. Drop one audio file per letter into `app/src/main/assets/letters/` and rebuild; a letter without a clip keeps using the phone's voice. `LETTER_CLIPS.md` lists every file name and the folder layout for female and male recordings.
 
 ### First-Run Baby Tutorial
 The first time each world opens, a pulsing halo and a gently tapping hand point at a real target while a voice says what to do ("Tap the cow!"). Tapping it (or any 3 taps) triggers a celebration and the world is saved as learned. Parents can use **Replay Baby Tutorial** in Parent Controls.
@@ -92,3 +98,9 @@ The first time each world opens, a pulsing halo and a gently tapping hand point 
 
 11. **Speaking Voice (Female / Male)**:
     - In Parent Controls tap Male, then Female. Verify a sample word is spoken on each tap, English words use a man's voice in Male, Bengali letters sound clearly deeper in Male, and the choice survives an app restart.
+
+12. **Show All Charts & Colors**:
+    - Set Letters & Colors Display to Show All. Open each alphabet and Color Rain: verify every letter or color is on one screen, each tile speaks when tapped, sliding a finger speaks each tile once, and the Arabic chart starts at the top right. Check each color swatch looks like its spoken name, and that white and black are visible in both age modes. Switch back to Floating and verify bubbles and raindrops return.
+
+13. **Recorded Letter Clips**:
+    - Add a recording for one letter (see `LETTER_CLIPS.md`) and rebuild. Verify that letter plays the recording in both Floating and Show All, other letters still use the phone's voice, game sounds lower while the clip plays, Mute silences it, and the Female / Male setting picks the matching folder. Verify clips still play with the phone's Bengali or Arabic voice data removed.
