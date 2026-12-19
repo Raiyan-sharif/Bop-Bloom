@@ -31,6 +31,44 @@ private val PastelColorScheme = lightColorScheme(
     onSurface = Color(0xFF212529)
 )
 
+// Parent Controls is an adult screen, so it keeps one calm light palette whatever the child's
+// age mode. The hues are the game's sky blue, pink and mint, deepened to read as controls.
+private val ParentColorScheme = lightColorScheme(
+    primary = Color(0xFF0077B6),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD4F1FA),
+    onPrimaryContainer = Color(0xFF03304F),
+    secondary = Color(0xFFB8456B),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFE3EA),
+    onSecondaryContainer = Color(0xFF4A1F2F),
+    tertiary = Color(0xFF2A7F65),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFD9F5EA),
+    onTertiaryContainer = Color(0xFF0F3A2D),
+    background = Color(0xFFF3F8FB),
+    onBackground = Color(0xFF16202B),
+    surface = Color.White,
+    onSurface = Color(0xFF16202B),
+    surfaceVariant = Color(0xFFE6EEF3),
+    onSurfaceVariant = Color(0xFF4A5A68),
+    outline = Color(0xFF8A9AA8),
+    outlineVariant = Color(0xFFD3DEE6),
+    error = Color(0xFFB3261E),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE5E2),
+    onErrorContainer = Color(0xFF5C0F0B)
+)
+
+@Composable
+fun ParentControlsTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = ParentColorScheme,
+        typography = Typography,
+        content = content
+    )
+}
+
 @Composable
 fun BopAndBloomTheme(
     ageMode: AgeMode = AgeMode.TODDLER_12_24M,

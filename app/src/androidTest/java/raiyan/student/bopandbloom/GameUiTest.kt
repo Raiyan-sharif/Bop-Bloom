@@ -305,49 +305,64 @@ class GameUiTest {
         voiceProblem: String = "",
         onSelectAgeMode: (AgeMode) -> Unit = {},
         onSelectVoiceTimeLimit: (Int) -> Unit = {},
-        onAllowMicrophone: () -> Unit = {}
+        onAllowMicrophone: () -> Unit = {},
+        world: WorldType = WorldType.ANIMAL_CHOIR,
+        onSelectWorld: (WorldType) -> Unit = {},
+        isMuted: Boolean = false,
+        onMuteToggle: (Boolean) -> Unit = {},
+        isHalalModeEnabled: Boolean = false,
+        onToggleHalalMode: (Boolean) -> Unit = {},
+        isIslamicMusicEnabled: Boolean = false,
+        onToggleIslamicMusic: (Boolean) -> Unit = {},
+        isScreenPinned: Boolean = false,
+        showPinningGuidance: Boolean = false,
+        needsVoiceInstall: Boolean = false,
+        onInstallVoice: () -> Unit = {},
+        onSelectSessionTimer: (Int) -> Unit = {},
+        onReplayTutorial: () -> Unit = {},
+        onDismiss: () -> Unit = {}
     ) {
         composeTestRule.setContent {
             BopAndBloomTheme {
                 ParentSettingsSheet(
-                    selectedWorld = WorldType.ANIMAL_CHOIR,
+                    selectedWorld = world,
                     selectedAgeMode = ageMode,
                     selectedTimbre = SynthTimbre.MARIMBA,
                     masterVolume = 0.8f,
-                    isMuted = false,
-                    isHalalModeEnabled = false,
-                    isIslamicMusicEnabled = false,
+                    isMuted = isMuted,
+                    isHalalModeEnabled = isHalalModeEnabled,
+                    isIslamicMusicEnabled = isIslamicMusicEnabled,
                     musicVolume = 0.6f,
                     selectedVoiceGender = VoiceGender.FEMALE,
                     selectedDisplayMode = DisplayMode.FLOATING,
                     voiceTimeLimitSeconds = 0,
                     isMicrophoneAllowed = isMicrophoneAllowed,
                     voiceProblem = voiceProblem,
-                    needsVoiceInstall = false,
+                    needsVoiceInstall = needsVoiceInstall,
                     sessionTimerMinutes = 0,
                     isAutoRotateEnabled = false,
-                    isScreenPinned = false,
-                    showPinningGuidance = false,
-                    onSelectWorld = {},
+                    isScreenPinned = isScreenPinned,
+                    showPinningGuidance = showPinningGuidance,
+                    onSelectWorld = onSelectWorld,
                     onSelectAgeMode = onSelectAgeMode,
                     onSelectTimbre = {},
                     onVolumeChange = {},
-                    onMuteToggle = {},
-                    onToggleHalalMode = {},
-                    onToggleIslamicMusic = {},
+                    onMuteToggle = onMuteToggle,
+                    onToggleHalalMode = onToggleHalalMode,
+                    onToggleIslamicMusic = onToggleIslamicMusic,
                     onMusicVolumeChange = {},
                     onSelectVoiceGender = onSelectVoiceGender,
                     onSelectDisplayMode = onSelectDisplayMode,
                     onSelectVoiceTimeLimit = onSelectVoiceTimeLimit,
                     onAllowMicrophone = onAllowMicrophone,
-                    onInstallVoice = {},
-                    onReplayTutorial = {},
-                    onSelectSessionTimer = {},
+                    onInstallVoice = onInstallVoice,
+                    onReplayTutorial = onReplayTutorial,
+                    onSelectSessionTimer = onSelectSessionTimer,
                     onToggleAutoRotate = {},
                     onPinScreenForBaby = {},
                     onUnpinScreen = {},
                     onExitApp = onExitApp,
-                    onDismiss = {}
+                    onDismiss = onDismiss
                 )
             }
         }
@@ -384,6 +399,144 @@ class GameUiTest {
         assertEquals(DisplayMode.STATIC, selected)
     }
 
+    @Test
+    fun verifyParentControlsShowsEveryWorldAsATileAndSelectsOnTap() {
+        var selected: WorldType? = null
+        showParentControls(world = WorldType.COLOR_RAIN, onSelectWorld = { selected = it })
+
+        for (world in WorldType.entries) {
+            composeTestRule.onNodeWithText(world.title).performScrollTo().assertIsDisplayed()
+        }
+        composeTestRule.onNodeWithText("Color Rain").assertIsSelected()
+        composeTestRule.onNodeWithText("Animal Choir").assertIsNotSelected()
+        composeTestRule.onNodeWithText(WorldType.COLOR_RAIN.subtitle).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Arabic Alphabet").performScrollTo().performClick()
+        assertEquals(WorldType.ARABIC_ALPHABET, selected)
+    }
+
+    @Test
+    fun verifyParentControlsHeaderSummarisesTheCurrentSetup() {
+        showParentControls(world = WorldType.PEEK_A_BOO, isMuted = true)
+        composeTestRule.onNodeWithText("Peek-a-Boo Grove · 12–24 Months · Sound off").assertIsDisplayed()
+    }
+
+    @Test
+    fun verifyParentControlsCloseButtonDismisses() {
+        var dismissed = false
+        showParentControls(onDismiss = { dismissed = true })
+
+        composeTestRule.onNodeWithContentDescription("Close").assertIsDisplayed().performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun verifyParentControlsSoundSwitchTogglesMuteFromTheWholeHeader() {
+        var muted: Boolean? = null
+        showParentControls(onMuteToggle = { muted = it })
+
+        composeTestRule.onNodeWithText("Sound & Voice").performScrollTo().performClick()
+        assertEquals("Turning the switch off mutes", true, muted)
+    }
+
+    @Test
+    fun verifyParentControlsMusicSwitchesReportTheirNewState() {
+        var halal: Boolean? = null
+        var islamic: Boolean? = null
+        showParentControls(
+            isHalalModeEnabled = true,
+            onToggleHalalMode = { halal = it },
+            onToggleIslamicMusic = { islamic = it }
+        )
+
+        composeTestRule.onNodeWithText("Halal Audio Mode").performScrollTo().performClick()
+        assertEquals(false, halal)
+        composeTestRule.onNodeWithText("Islamic Music (Nasheed-style)").performScrollTo().performClick()
+        assertEquals(true, islamic)
+    }
+
+    @Test
+    fun verifyParentControlsMusicVolumeOnlyAppearsWhileIslamicMusicIsOn() {
+        showParentControls(isIslamicMusicEnabled = false)
+        composeTestRule.onNodeWithText("Music volume").assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyParentControlsShowsMusicVolumeWhenIslamicMusicIsOn() {
+        showParentControls(isIslamicMusicEnabled = true)
+        composeTestRule.onNodeWithText("Music volume").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun verifyParentControlsHalalModeOffersOnlyDuffAndMarimba() {
+        showParentControls(isHalalModeEnabled = true)
+        composeTestRule.onNodeWithText("Duff / Soft Knock").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Marimba").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Kalimba").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Music box").assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyParentControlsSessionTimerChoicesAreSelectable() {
+        var minutes = -1
+        showParentControls(onSelectSessionTimer = { minutes = it })
+
+        composeTestRule.onNodeWithText("Off").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("10 Min").performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(10, minutes)
+    }
+
+    @Test
+    fun verifyParentControlsReplayTutorialReplaysAndClosesTheSheet() {
+        var replayed = false
+        var dismissed = false
+        showParentControls(onReplayTutorial = { replayed = true }, onDismiss = { dismissed = true })
+
+        composeTestRule.onNodeWithText("Replay Baby Tutorial").performScrollTo().performClick()
+        assertTrue(replayed)
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun verifyParentControlsOffersPinningAndShowsWhySettingsBlockIt() {
+        showParentControls(showPinningGuidance = true)
+        composeTestRule.onNodeWithText("Pin Screen for Baby").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unpin Screen").assertDoesNotExist()
+        composeTestRule.onNodeWithText(
+            "Screen Pinning is disabled in Android settings. To lock the screen, open Android " +
+                "Settings > Security > App Pinning and turn it ON."
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun verifyParentControlsOffersUnpinWhileThePhoneIsPinned() {
+        showParentControls(isScreenPinned = true, showPinningGuidance = true)
+        composeTestRule.onNodeWithText("Unpin Screen").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Pin Screen for Baby").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Screen Pinning is disabled", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyParentControlsOffersToInstallMissingNativeVoice() {
+        var installRequested = false
+        showParentControls(
+            world = WorldType.BENGALI_ALPHABET,
+            needsVoiceInstall = true,
+            onInstallVoice = { installRequested = true }
+        )
+
+        composeTestRule.onNodeWithText("Install voice data").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(installRequested)
+        composeTestRule.onNodeWithText("The native Bengali voice is not installed", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun verifyParentControlsHidesTheVoiceInstallOfferWhenNotNeeded() {
+        showParentControls(needsVoiceInstall = false)
+        composeTestRule.onNodeWithText("Install voice data").assertDoesNotExist()
+    }
     @Test
     fun verifyParentControlsOffersTheAgeTwoPlusMode() {
         var selected: AgeMode? = null

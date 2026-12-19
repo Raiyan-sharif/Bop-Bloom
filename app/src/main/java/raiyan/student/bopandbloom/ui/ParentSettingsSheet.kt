@@ -1,51 +1,91 @@
 package raiyan.student.bopandbloom.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.model.DisplayMode
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
+import raiyan.student.bopandbloom.ui.theme.ParentControlsTheme
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+// Two columns need roughly 340 dp each; the header puts Exit App beside the title only when it fits
+private val WideLayoutMinWidth = 720.dp
+private val RoomyHeaderMinWidth = 560.dp
+private val ContentMaxWidth = 1080.dp
+private const val WORLD_TILE_COLUMNS = 3
+private val ShortScreenMaxHeight = 480.dp
+private val VoiceTimeLimits = listOf(0, 60, 120, 180)
+private val SessionTimerChoices = listOf(0, 5, 10, 15)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ParentSettingsSheet(
     selectedWorld: WorldType,
@@ -87,481 +127,559 @@ fun ParentSettingsSheet(
     onExitApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ParentControlsTheme {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val singleScroll = rememberScrollState()
+        val leftScroll = rememberScrollState()
+        val rightScroll = rememberScrollState()
+        // A phone held sideways is only about 400 dp tall, so every dp above the settings counts
+        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        val isShortScreen = windowHeight < ShortScreenMaxHeight
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            sheetMaxWidth = Dp.Unspecified,
+            containerColor = MaterialTheme.colorScheme.background,
+            dragHandle = if (isShortScreen) null else ({ SheetHandle() })
         ) {
-            // Exit stays in the header so it is visible without scrolling
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Parent Controls",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Customize play world, age adaptation, halal audio mode, Islamic music, sound, and screen locking.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                OutlinedButton(
-                    onClick = onExitApp,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Icon(imageVector = Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Exit App")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 1. World Selector
-            Text(
-                text = "Play & Learn World",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WorldType.entries.forEach { world ->
-                    FilterChip(
-                        selected = world == selectedWorld,
-                        onClick = { onSelectWorld(world) },
-                        label = { Text("${world.emoji} ${world.title}") }
-                    )
-                }
-            }
-            Text(
-                text = selectedWorld.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            if (needsVoiceInstall) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "The native ${selectedWorld.title.substringBefore(' ')} voice is not installed on this device, " +
-                        "so letters are shown without sound. Install the voice data for native pronunciation.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-                OutlinedButton(onClick = onInstallVoice, modifier = Modifier.padding(top = 4.dp)) {
-                    Text("Install voice data")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 1b. Floating or show-all display for the alphabet and color worlds
-            Text(
-                text = "Letters & Colors Display",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DisplayMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = mode == selectedDisplayMode,
-                        onClick = { onSelectDisplayMode(mode) },
-                        label = { Text(mode.label) }
-                    )
-                }
-            }
-            Text(
-                text = "${selectedDisplayMode.description} Applies to the English, Bengali and Arabic alphabets and Color Rain.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 2. Auto-Rotate Worlds Switch
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Auto-Rotate Worlds",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Gently switch world scenes every 45 seconds",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = isAutoRotateEnabled,
-                    onCheckedChange = onToggleAutoRotate
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 3. Developmental Age Mode
-            Text(
-                text = "Visual & Learning Mode",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AgeMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = mode == selectedAgeMode,
-                        onClick = { onSelectAgeMode(mode) },
-                        label = { Text(mode.label) }
-                    )
-                }
-            }
-            Text(
-                text = selectedAgeMode.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            if (selectedAgeMode == AgeMode.PRESCHOOL_2_PLUS) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 3b. "Say it" game for ages 2+
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Rounded.Mic, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Say It Game",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Text(
-                    text = "In the English, Bengali and Arabic alphabets and in Bubble Pop & Count, your child " +
-                        "says the letters or numbers. Each one said correctly turns green and scores a point. " +
-                        "Tapping a tile says it aloud.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Text(
-                    text = "Tip: the phone hears a few said in a row (\"A, B, C\" or \"1, 2, 3\") much better " +
-                        "than a single one. A single letter may need to be said twice.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(text = "Round time limit", style = MaterialTheme.typography.bodyMedium)
-                Spacer(modifier = Modifier.height(4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0, 60, 120, 180).forEach { seconds ->
-                        FilterChip(
-                            selected = seconds == voiceTimeLimitSeconds,
-                            onClick = { onSelectVoiceTimeLimit(seconds) },
-                            label = { Text(if (seconds == 0) "No limit" else "${seconds / 60} Min") }
-                        )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isWide = maxWidth >= WideLayoutMinWidth
+                val isRoomyHeader = maxWidth >= RoomyHeaderMinWidth
+                // Derived, so the header recomposes when scrolling starts or stops, not on every pixel
+                val isScrolled by remember(isWide) {
+                    derivedStateOf {
+                        if (isWide) leftScroll.value > 0 || rightScroll.value > 0 else singleScroll.value > 0
                     }
                 }
-                if (!isMicrophoneAllowed) {
-                    Text(
-                        text = "The microphone is off, so the game cannot hear your child.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp)
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = ContentMaxWidth)
+                        .fillMaxWidth()
+                ) {
+                    // The header stays put while the settings scroll, so Exit and Close are always in reach
+                    ParentHeader(
+                        summary = "${selectedWorld.title} · ${selectedAgeMode.label} · " +
+                            if (isMuted) "Sound off" else "Sound on",
+                        isRoomy = isRoomyHeader,
+                        isShort = isShortScreen,
+                        showDivider = isScrolled,
+                        onExitApp = onExitApp,
+                        onDismiss = onDismiss
                     )
-                    Button(onClick = onAllowMicrophone, modifier = Modifier.padding(top = 4.dp)) {
+
+                    val playCards: @Composable () -> Unit = {
+                        PlayWorldCard(
+                            selectedWorld = selectedWorld,
+                            selectedDisplayMode = selectedDisplayMode,
+                            needsVoiceInstall = needsVoiceInstall,
+                            onSelectWorld = onSelectWorld,
+                            onSelectDisplayMode = onSelectDisplayMode,
+                            onInstallVoice = onInstallVoice
+                        )
+                        LearningModeCard(
+                            selectedAgeMode = selectedAgeMode,
+                            voiceTimeLimitSeconds = voiceTimeLimitSeconds,
+                            isMicrophoneAllowed = isMicrophoneAllowed,
+                            voiceProblem = voiceProblem,
+                            onSelectAgeMode = onSelectAgeMode,
+                            onSelectVoiceTimeLimit = onSelectVoiceTimeLimit,
+                            onAllowMicrophone = onAllowMicrophone
+                        )
+                    }
+                    val audioCards: @Composable () -> Unit = {
+                        SoundCard(
+                            masterVolume = masterVolume,
+                            isMuted = isMuted,
+                            selectedVoiceGender = selectedVoiceGender,
+                            onVolumeChange = onVolumeChange,
+                            onMuteToggle = onMuteToggle,
+                            onSelectVoiceGender = onSelectVoiceGender
+                        )
+                        MusicCard(
+                            isMuted = isMuted,
+                            isHalalModeEnabled = isHalalModeEnabled,
+                            isIslamicMusicEnabled = isIslamicMusicEnabled,
+                            musicVolume = musicVolume,
+                            selectedTimbre = selectedTimbre,
+                            onToggleHalalMode = onToggleHalalMode,
+                            onToggleIslamicMusic = onToggleIslamicMusic,
+                            onMusicVolumeChange = onMusicVolumeChange,
+                            onSelectTimbre = onSelectTimbre
+                        )
+                        TimeAndSafetyCard(
+                            isAutoRotateEnabled = isAutoRotateEnabled,
+                            sessionTimerMinutes = sessionTimerMinutes,
+                            isScreenPinned = isScreenPinned,
+                            showPinningGuidance = showPinningGuidance,
+                            onToggleAutoRotate = onToggleAutoRotate,
+                            onSelectSessionTimer = onSelectSessionTimer,
+                            onPinScreenForBaby = onPinScreenForBaby,
+                            onUnpinScreen = onUnpinScreen,
+                            onReplayTutorial = {
+                                onReplayTutorial()
+                                onDismiss()
+                            }
+                        )
+                    }
+
+                    if (isWide) {
+                        // Each column scrolls on its own, so a short column never leaves a blank half
+                        Row(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            ScrollingColumn(leftScroll, Modifier.weight(1f)) { playCards() }
+                            ScrollingColumn(rightScroll, Modifier.weight(1f)) { audioCards() }
+                        }
+                    } else {
+                        ScrollingColumn(
+                            state = singleScroll,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            playCards()
+                            audioCards()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollingColumn(
+    state: ScrollState,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(state)
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        content()
+        Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+    }
+}
+
+@Composable
+private fun SheetHandle() {
+    Spacer(
+        modifier = Modifier
+            .padding(top = 10.dp, bottom = 4.dp)
+            .size(width = 36.dp, height = 4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.outlineVariant)
+    )
+}
+
+@Composable
+private fun ParentHeader(
+    summary: String,
+    isRoomy: Boolean,
+    isShort: Boolean,
+    showDivider: Boolean,
+    onExitApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dividerColor by animateColorAsState(
+        targetValue = if (showDivider) scheme.outlineVariant else Color.Transparent,
+        label = "headerDivider"
+    )
+    val exitButton: @Composable () -> Unit = {
+        FilledTonalButton(
+            onClick = onExitApp,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = scheme.errorContainer,
+                contentColor = scheme.onErrorContainer
+            )
+        ) {
+            Icon(imageVector = Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Exit App")
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = if (isShort) 0.dp else 4.dp, bottom = if (isShort) 4.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (isShort) 40.dp else 48.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = scheme.onPrimary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Parent Controls",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isRoomy) exitButton()
+            IconButton(onClick = onDismiss) {
+                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close")
+            }
+        }
+        if (!isRoomy) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { exitButton() }
+        }
+    }
+    HorizontalDivider(color = dividerColor)
+}
+
+@Composable
+private fun PlayWorldCard(
+    selectedWorld: WorldType,
+    selectedDisplayMode: DisplayMode,
+    needsVoiceInstall: Boolean,
+    onSelectWorld: (WorldType) -> Unit,
+    onSelectDisplayMode: (DisplayMode) -> Unit,
+    onInstallVoice: () -> Unit
+) {
+    SettingsCard(title = "Play & Learn World", icon = Icons.Rounded.SportsEsports, accent = Accent.SKY) {
+        ChoiceGrid(items = WorldType.entries, columns = WORLD_TILE_COLUMNS) { world, tileModifier ->
+            ChoiceTile(
+                symbol = world.emoji,
+                title = world.title,
+                selected = world == selectedWorld,
+                onClick = { onSelectWorld(world) },
+                modifier = tileModifier
+            )
+        }
+        HintText(selectedWorld.subtitle)
+
+        if (needsVoiceInstall) {
+            NoticeBanner(
+                text = "The native ${selectedWorld.title.substringBefore(' ')} voice is not installed on this " +
+                    "device, so letters are shown without sound. Install the voice data for native pronunciation.",
+                kind = NoticeKind.WARNING,
+                action = {
+                    Button(onClick = onInstallVoice) {
+                        Icon(imageVector = Icons.Rounded.Download, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Install voice data")
+                    }
+                }
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        SettingLabel("Letters & Colors Display")
+        SegmentedChoice(
+            options = DisplayMode.entries,
+            selected = selectedDisplayMode,
+            label = { it.label },
+            onSelect = onSelectDisplayMode
+        )
+        HintText(
+            "${selectedDisplayMode.description} Applies to the English, Bengali and Arabic alphabets and Color Rain."
+        )
+    }
+}
+
+@Composable
+private fun LearningModeCard(
+    selectedAgeMode: AgeMode,
+    voiceTimeLimitSeconds: Int,
+    isMicrophoneAllowed: Boolean,
+    voiceProblem: String,
+    onSelectAgeMode: (AgeMode) -> Unit,
+    onSelectVoiceTimeLimit: (Int) -> Unit,
+    onAllowMicrophone: () -> Unit
+) {
+    SettingsCard(title = "Age & Learning Mode", icon = Icons.Rounded.ChildCare, accent = Accent.MINT) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgeMode.entries.forEach { mode ->
+                OptionCard(
+                    title = mode.label,
+                    description = mode.description,
+                    selected = mode == selectedAgeMode,
+                    onClick = { onSelectAgeMode(mode) }
+                )
+            }
+        }
+
+        if (selectedAgeMode == AgeMode.PRESCHOOL_2_PLUS) {
+            SayItGamePanel(
+                voiceTimeLimitSeconds = voiceTimeLimitSeconds,
+                isMicrophoneAllowed = isMicrophoneAllowed,
+                voiceProblem = voiceProblem,
+                onSelectVoiceTimeLimit = onSelectVoiceTimeLimit,
+                onAllowMicrophone = onAllowMicrophone
+            )
+        }
+    }
+}
+
+@Composable
+private fun SayItGamePanel(
+    voiceTimeLimitSeconds: Int,
+    isMicrophoneAllowed: Boolean,
+    voiceProblem: String,
+    onSelectVoiceTimeLimit: (Int) -> Unit,
+    onAllowMicrophone: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(scheme.background)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(imageVector = Icons.Rounded.Mic, contentDescription = null, tint = scheme.primary)
+            Text(
+                text = "Say It Game",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface
+            )
+        }
+        HintText(
+            "Your child says the letters or numbers in the English, Bengali and Arabic alphabets and in " +
+                "Bubble Pop & Count. Each one said correctly turns green and scores a point. " +
+                "Tapping a tile says it aloud."
+        )
+
+        SettingLabel("Round time limit")
+        SegmentedChoice(
+            options = VoiceTimeLimits,
+            selected = voiceTimeLimitSeconds,
+            label = { seconds -> if (seconds == 0) "No limit" else "${seconds / 60} Min" },
+            onSelect = onSelectVoiceTimeLimit
+        )
+
+        if (!isMicrophoneAllowed) {
+            NoticeBanner(
+                text = "The microphone is off, so the game cannot hear your child.",
+                kind = NoticeKind.WARNING,
+                action = {
+                    Button(onClick = onAllowMicrophone) {
                         Icon(imageVector = Icons.Rounded.Mic, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Allow microphone")
                     }
-                } else if (voiceProblem.isNotEmpty()) {
-                    Text(
-                        text = "$voiceProblem.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
                 }
-                Text(
-                    text = "Speech is recognised by the phone's speech service (usually Google's), which may use " +
-                        "the internet. The microphone is on only while this game is on screen, and background " +
-                        "music pauses so your child can be heard.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 4. Halal Audio Mode Switch
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Rounded.Mosque, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Halal Audio Mode",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Restricts audio to natural vocal sounds & soft Duff knock percussions (no wind/horn instruments)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = isHalalModeEnabled,
-                    onCheckedChange = onToggleHalalMode
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 4b. Islamic Music (calm, voice + duff only)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Rounded.MusicNote, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Islamic Music (Nasheed-style)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Calm background of a soft vocal hum and gentle duff drum at 60 BPM. " +
-                                "No instruments or lyrics, so it works with Halal Audio Mode, and it lowers while words are spoken.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = isIslamicMusicEnabled,
-                    onCheckedChange = onToggleIslamicMusic
-                )
-            }
-            if (isIslamicMusicEnabled) {
-                Text(
-                    text = "Music volume",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                Slider(
-                    value = musicVolume,
-                    onValueChange = onMusicVolumeChange,
-                    enabled = !isMuted,
-                    valueRange = 0.1f..1f
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 5. Default Instrument Timbre
-            Text(
-                text = "Default Instrument Sound",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val availableTimbres = if (isHalalModeEnabled) {
-                    listOf(SynthTimbre.SOFT_KNOCK, SynthTimbre.MARIMBA)
-                } else {
-                    listOf(
-                        SynthTimbre.MARIMBA,
-                        SynthTimbre.MUSIC_BOX,
-                        SynthTimbre.KALIMBA,
-                        SynthTimbre.SOFT_KNOCK
-                    )
-                }
-                availableTimbres.forEach { timbre ->
-                    FilterChip(
-                        selected = timbre == selectedTimbre,
-                        onClick = { onSelectTimbre(timbre) },
-                        label = {
-                            Text(
-                                if (timbre == SynthTimbre.SOFT_KNOCK && isHalalModeEnabled) "Duff / Soft Knock"
-                                else timbre.name.replace("_", " ")
-                                    .lowercase()
-                                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                            )
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 6. Session Timer Options
-            Text(
-                text = "Session Play Timer",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+        } else if (voiceProblem.isNotEmpty()) {
+            NoticeBanner(text = "$voiceProblem.", kind = NoticeKind.WARNING)
+        } else {
+            NoticeBanner(
+                text = "Microphone allowed. It listens only while the game is on screen.",
+                kind = NoticeKind.OK
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(0, 5, 10, 15).forEach { min ->
-                    FilterChip(
-                        selected = min == sessionTimerMinutes,
-                        onClick = { onSelectSessionTimer(min) },
-                        label = { Text(if (min == 0) "Off" else "$min Min") }
-                    )
-                }
-            }
+        }
 
-            Spacer(modifier = Modifier.height(18.dp))
+        NoticeBanner(
+            text = "Tip: the phone hears a few said in a row (\"A, B, C\" or \"1, 2, 3\") much better than a " +
+                "single one. A single letter may need to be said twice.",
+            kind = NoticeKind.INFO
+        )
+        HintText(
+            "Speech is recognised by the phone's speech service (usually Google's), which may use the " +
+                "internet. Background music pauses so your child can be heard."
+        )
+    }
+}
 
-            // 7. Volume & Mute
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Sound & Voice",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Switch(
-                    checked = !isMuted,
-                    onCheckedChange = { enabled -> onMuteToggle(!enabled) }
+@Composable
+private fun SoundCard(
+    masterVolume: Float,
+    isMuted: Boolean,
+    selectedVoiceGender: VoiceGender,
+    onVolumeChange: (Float) -> Unit,
+    onMuteToggle: (Boolean) -> Unit,
+    onSelectVoiceGender: (VoiceGender) -> Unit
+) {
+    SettingsCard(
+        title = "Sound & Voice",
+        subtitle = if (isMuted) "Sound is off" else "Game sounds and spoken words",
+        icon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+        accent = Accent.ROSE,
+        switchChecked = !isMuted,
+        onSwitchChange = { enabled -> onMuteToggle(!enabled) }
+    ) {
+        VolumeRow(label = "Volume", value = masterVolume, enabled = !isMuted, onChange = onVolumeChange)
+
+        SettingLabel("Speaking Voice")
+        SegmentedChoice(
+            options = VoiceGender.entries,
+            selected = selectedVoiceGender,
+            label = { it.label },
+            onSelect = onSelectVoiceGender
+        )
+        HintText(
+            "Male uses a male voice when the phone's speech engine labels one; " +
+                "otherwise the same voice is spoken at a lower pitch."
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MusicCard(
+    isMuted: Boolean,
+    isHalalModeEnabled: Boolean,
+    isIslamicMusicEnabled: Boolean,
+    musicVolume: Float,
+    selectedTimbre: SynthTimbre,
+    onToggleHalalMode: (Boolean) -> Unit,
+    onToggleIslamicMusic: (Boolean) -> Unit,
+    onMusicVolumeChange: (Float) -> Unit,
+    onSelectTimbre: (SynthTimbre) -> Unit
+) {
+    SettingsCard(title = "Music & Audio Style", icon = Icons.Rounded.LibraryMusic, accent = Accent.SKY) {
+        SwitchRow(
+            icon = Icons.Rounded.Mosque,
+            title = "Halal Audio Mode",
+            description = "Only natural vocal sounds and soft duff knocks. No wind or horn instruments.",
+            checked = isHalalModeEnabled,
+            onCheckedChange = onToggleHalalMode
+        )
+
+        SettingLabel("Instrument Sound")
+        val availableTimbres = if (isHalalModeEnabled) {
+            listOf(SynthTimbre.SOFT_KNOCK, SynthTimbre.MARIMBA)
+        } else {
+            listOf(SynthTimbre.MARIMBA, SynthTimbre.MUSIC_BOX, SynthTimbre.KALIMBA, SynthTimbre.SOFT_KNOCK)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            availableTimbres.forEach { timbre ->
+                ChoiceChip(
+                    label = timbreLabel(timbre, isHalalModeEnabled),
+                    selected = timbre == selectedTimbre,
+                    onClick = { onSelectTimbre(timbre) }
                 )
             }
-            Slider(
-                value = masterVolume,
-                onValueChange = onVolumeChange,
-                enabled = !isMuted,
-                valueRange = 0.1f..1f
-            )
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 7b. Speaking voice (female or male)
-            Text(
-                text = "Speaking Voice",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                VoiceGender.entries.forEach { gender ->
-                    FilterChip(
-                        selected = gender == selectedVoiceGender,
-                        onClick = { onSelectVoiceGender(gender) },
-                        label = { Text(gender.label) }
-                    )
-                }
-            }
-            Text(
-                text = "Male uses a male voice when the phone's speech engine labels one; " +
-                    "otherwise the same voice is spoken at a lower pitch.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        SwitchRow(
+            icon = Icons.Rounded.MusicNote,
+            title = "Islamic Music (Nasheed-style)",
+            description = "A calm vocal hum with a gentle duff drum at 60 BPM. No instruments or lyrics, " +
+                "so it works with Halal Audio Mode, and it lowers while words are spoken.",
+            checked = isIslamicMusicEnabled,
+            onCheckedChange = onToggleIslamicMusic
+        )
+        if (isIslamicMusicEnabled) {
+            VolumeRow(label = "Music volume", value = musicVolume, enabled = !isMuted, onChange = onMusicVolumeChange)
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(16.dp))
+private fun timbreLabel(timbre: SynthTimbre, isHalalModeEnabled: Boolean): String =
+    if (timbre == SynthTimbre.SOFT_KNOCK && isHalalModeEnabled) {
+        "Duff / Soft Knock"
+    } else {
+        timbre.name.replace("_", " ")
+            .lowercase()
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+    }
 
-            // 8a. Replay the first-run tutorials
-            OutlinedButton(
-                onClick = {
-                    onReplayTutorial()
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(imageVector = Icons.Rounded.School, contentDescription = null)
+@Composable
+private fun TimeAndSafetyCard(
+    isAutoRotateEnabled: Boolean,
+    sessionTimerMinutes: Int,
+    isScreenPinned: Boolean,
+    showPinningGuidance: Boolean,
+    onToggleAutoRotate: (Boolean) -> Unit,
+    onSelectSessionTimer: (Int) -> Unit,
+    onPinScreenForBaby: () -> Unit,
+    onUnpinScreen: () -> Unit,
+    onReplayTutorial: () -> Unit
+) {
+    SettingsCard(title = "Play Time & Safety", icon = Icons.Rounded.Timer, accent = Accent.MINT) {
+        SwitchRow(
+            icon = Icons.Rounded.Autorenew,
+            title = "Auto-Rotate Worlds",
+            description = "Gently switch world scenes every 45 seconds",
+            checked = isAutoRotateEnabled,
+            onCheckedChange = onToggleAutoRotate
+        )
+
+        SettingLabel("Session Play Timer")
+        SegmentedChoice(
+            options = SessionTimerChoices,
+            selected = sessionTimerMinutes,
+            label = { minutes -> if (minutes == 0) "Off" else "$minutes Min" },
+            onSelect = onSelectSessionTimer
+        )
+        HintText("When time is up, play ends with a calm \u201CAll Done Playing!\u201D screen.")
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        if (isScreenPinned) {
+            OutlinedButton(onClick = onUnpinScreen, modifier = Modifier.fillMaxWidth()) {
+                Icon(imageVector = Icons.Rounded.LockOpen, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Replay Baby Tutorial")
+                Text("Unpin Screen")
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 8. Baby-Safe Screen Pinning
-            if (isScreenPinned) {
-                OutlinedButton(
-                    onClick = onUnpinScreen,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Rounded.LockOpen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Unpin Screen")
-                }
-            } else {
-                Button(
-                    onClick = onPinScreenForBaby,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Rounded.PushPin, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pin Screen for Baby (Prevent Accidental Exit)")
-                }
+            HintText("The screen is pinned, so your child cannot leave the app by accident.")
+        } else {
+            Button(onClick = onPinScreenForBaby, modifier = Modifier.fillMaxWidth()) {
+                Icon(imageVector = Icons.Rounded.PushPin, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Pin Screen for Baby")
             }
+            HintText("Locks the app on screen to prevent accidental exit.")
+        }
+        if (showPinningGuidance && !isScreenPinned) {
+            NoticeBanner(
+                text = "Screen Pinning is disabled in Android settings. To lock the screen, open Android " +
+                    "Settings > Security > App Pinning and turn it ON.",
+                kind = NoticeKind.WARNING
+            )
+        }
 
-            if (showPinningGuidance && !isScreenPinned) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Screen Pinning is disabled in Android settings. To lock the screen, open Android Settings > Security > App Pinning and turn it ON.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
+        OutlinedButton(onClick = onReplayTutorial, modifier = Modifier.fillMaxWidth()) {
+            Icon(imageVector = Icons.Rounded.School, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Replay Baby Tutorial")
         }
     }
 }
