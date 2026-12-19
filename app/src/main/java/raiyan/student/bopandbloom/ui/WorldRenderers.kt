@@ -19,8 +19,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import raiyan.student.bopandbloom.engine.GameSimulation
 import raiyan.student.bopandbloom.engine.TutorialStage
+import raiyan.student.bopandbloom.engine.VoiceInputStatus
 import raiyan.student.bopandbloom.model.*
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -49,6 +51,17 @@ private val TILE_COLORS_HIGH_CONTRAST = arrayOf(
 private val BACKDROP_COLORS = arrayOf(
     Color(0xFF9BF6FF), Color(0xFFFFD6A5), Color(0xFFCAFFBF), Color(0xFFBDB2FF)
 )
+private val VOICE_GREEN = Color(0xFF22C55E)
+private val VOICE_GREEN_DARK = Color(0xFF15803D)
+private val HUD_DARK = Color(0xFF2B2D42)
+private val HUD_GOLD = Color(0xFFFFD166)
+private val hudStarPath = Path()
+
+// HUD texts are rebuilt only when their numbers change
+private var hudScoreKey = -1
+private var hudScoreText = ""
+private var hudTimeKey = -1
+private var hudTimeText = ""
 
 fun DrawScope.renderGameWorld(sim: GameSimulation) {
     val isHighContrast = sim.ageMode == AgeMode.INFANT_6_12M
@@ -91,6 +104,8 @@ fun DrawScope.renderGameWorld(sim: GameSimulation) {
     }
 
     drawTutorialHint(sim, isHighContrast)
+
+    if (sim.isVoiceGame) drawVoiceGameOverlay(sim, d)
 
     // Floating spoken vocabulary banner (12-24m mode & Peek-a-Boo & Shapes & Bubbles)
     if (sim.bannerAlpha > 0.02f && sim.activeBannerWord.isNotEmpty()) {
@@ -601,13 +616,13 @@ private fun DrawScope.drawStaticChart(sim: GameSimulation, isHC: Boolean) {
 
     val cellW = sim.staticCellWidth
     val cellH = sim.staticCellHeight
-    val letters = Alphabets.forWorld(sim.worldType)
+    val isVoiceGame = sim.isVoiceGame
     val borderStroke = Stroke(width = (if (isHC) 4f else 2f) * d)
     val pressStroke = Stroke(width = 5f * d)
     val wavePhase = 2f * PI.toFloat() * GameSimulation.STATIC_IDLE_WAVE_HZ * sim.elapsedTime
 
     glyphPaint.color = if (isHC) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-    if (isHC) glyphPaint.clearShadowLayer() else glyphPaint.setShadowLayer(3f * d, 0f, 1.5f * d, 0x66000000)
+    if (isHC || isVoiceGame) glyphPaint.clearShadowLayer() else glyphPaint.setShadowLayer(3f * d, 0f, 1.5f * d, 0x66000000)
     labelPaint.color = if (isHC) android.graphics.Color.WHITE else 0xFF1E293B.toInt()
 
     for (i in 0 until sim.staticItemCount) {
@@ -619,10 +634,189 @@ private fun DrawScope.drawStaticChart(sim: GameSimulation, isHC: Boolean) {
 
         if (isColors) {
             drawColorTile(DropColor.entries[i], cx, cy, cellW, cellH, scale, press, isHC, d, borderStroke, pressStroke)
-        } else if (letters != null) {
-            drawLetterTile(letters[i].glyph, i, cx, cy, cellW, cellH, scale, press, isHC, d, borderStroke, pressStroke)
+            continue
+        }
+        val glyph = sim.staticGlyph(i) ?: continue
+        if (isVoiceGame) {
+            drawVoiceTile(glyph, sim.voiceMatched[i], cx, cy, cellW, cellH, scale, press, d, borderStroke, pressStroke)
+        } else {
+            drawLetterTile(glyph, i, cx, cy, cellW, cellH, scale, press, isHC, d, borderStroke, pressStroke)
         }
     }
+}
+
+/** "Say it" game tile: a white card until the child says it, then green with a check mark. */
+private fun DrawScope.drawVoiceTile(
+    glyph: String,
+    isMatched: Boolean,
+    cx: Float,
+    cy: Float,
+    cellW: Float,
+    cellH: Float,
+    scale: Float,
+    press: Float,
+    d: Float,
+    borderStroke: Stroke,
+    pressStroke: Stroke
+) {
+    val w = cellW * 0.86f * scale
+    val h = cellH * 0.86f * scale
+    val topLeft = Offset(cx - w / 2f, cy - h / 2f)
+    val tileSize = Size(w, h)
+    val corner = CornerRadius(minOf(w, h) * 0.24f)
+
+    drawRoundRect(Color.Black.copy(alpha = 0.16f), Offset(topLeft.x, topLeft.y + 4f * d), tileSize, corner)
+    drawRoundRect(if (isMatched) VOICE_GREEN else Color.White, topLeft, tileSize, corner)
+    drawRoundRect(
+        color = if (isMatched) VOICE_GREEN_DARK else INK.copy(alpha = 0.28f),
+        topLeft = topLeft,
+        size = tileSize,
+        cornerRadius = corner,
+        style = borderStroke
+    )
+    drawPressRing(topLeft, tileSize, corner, press, false, d, pressStroke)
+
+    glyphPaint.color = if (isMatched) android.graphics.Color.WHITE else 0xFF1E293B.toInt()
+    drawCenteredGlyph(glyph, cx, cy, minOf(h * 0.60f, w * 0.78f), w * 0.80f)
+
+    if (isMatched) {
+        // Check mark badge in the top corner
+        val r = minOf(w, h) * 0.13f
+        val bx = topLeft.x + w - r * 1.5f
+        val by = topLeft.y + r * 1.5f
+        drawCircle(Color.White, r, Offset(bx, by))
+        val stroke = r * 0.32f
+        drawLine(VOICE_GREEN_DARK, Offset(bx - r * 0.48f, by + r * 0.02f), Offset(bx - r * 0.12f, by + r * 0.38f), stroke, StrokeCap.Round)
+        drawLine(VOICE_GREEN_DARK, Offset(bx - r * 0.12f, by + r * 0.38f), Offset(bx + r * 0.50f, by - r * 0.34f), stroke, StrokeCap.Round)
+    }
+}
+
+/** Score, time left and microphone state of the "say it" game, and the result card when a round ends. */
+private fun DrawScope.drawVoiceGameOverlay(sim: GameSimulation, d: Float) {
+    val total = sim.staticItemCount
+    val pillH = 40f * d
+    val top = 16f * d
+    var x = 16f * d
+    val gap = 8f * d
+    val corner = CornerRadius(pillH / 2f)
+    labelPaint.textSize = pillH * 0.46f
+    val baseline = top + pillH / 2f - (labelPaint.ascent() + labelPaint.descent()) / 2f
+
+    // Score: a gold star and "said / all"
+    val scoreKey = sim.voiceScore * 1000 + total
+    if (scoreKey != hudScoreKey) {
+        hudScoreKey = scoreKey
+        hudScoreText = "${sim.voiceScore} / $total"
+    }
+    val starR = pillH * 0.30f
+    val scoreTextW = labelPaint.measureText(hudScoreText)
+    val scoreW = pillH * 0.5f + starR * 2f + 6f * d + scoreTextW + pillH * 0.45f
+    drawRoundRect(HUD_DARK.copy(alpha = 0.92f), Offset(x, top), Size(scoreW, pillH), corner)
+    drawStar(Offset(x + pillH * 0.5f + starR, top + pillH / 2f), starR, HUD_GOLD)
+    labelPaint.color = android.graphics.Color.WHITE
+    val scoreTextX = x + pillH * 0.5f + starR * 2f + 6f * d + scoreTextW / 2f
+    drawIntoCanvas { it.nativeCanvas.drawText(hudScoreText, scoreTextX, baseline, labelPaint) }
+    x += scoreW + gap
+
+    // Time left, when the parent set a limit
+    if (sim.voiceTimeLimitSeconds > 0) {
+        val secondsLeft = ceil(sim.voiceTimeLeft).toInt().coerceAtLeast(0)
+        if (secondsLeft != hudTimeKey) {
+            hudTimeKey = secondsLeft
+            hudTimeText = "${secondsLeft / 60}:${(secondsLeft % 60).toString().padStart(2, '0')}"
+        }
+        val timeW = labelPaint.measureText("0:00") + pillH * 0.9f
+        val isEnding = secondsLeft <= 10 && !sim.isVoiceRoundOver
+        drawRoundRect((if (isEnding) Color(0xFFB45309) else HUD_DARK).copy(alpha = 0.92f), Offset(x, top), Size(timeW, pillH), corner)
+        drawIntoCanvas { it.nativeCanvas.drawText(hudTimeText, x + timeW / 2f, baseline, labelPaint) }
+        x += timeW + gap
+    }
+
+    // Microphone: green and pulsing with the voice while listening, gray while the app talks, red when off
+    val status = sim.voiceStatus
+    val micR = pillH / 2f
+    val micCenter = Offset(x + micR, top + micR)
+    val micColor = when {
+        !status.canHear -> Color(0xFFDC2626)
+        status == VoiceInputStatus.LISTENING && sim.wantsMicrophone -> VOICE_GREEN_DARK
+        else -> Color(0xFF94A3B8)
+    }
+    if (micColor == VOICE_GREEN_DARK) {
+        drawCircle(VOICE_GREEN.copy(alpha = 0.35f), micR * (1.15f + 0.45f * sim.micLevel.coerceIn(0f, 1f)), micCenter)
+    }
+    drawCircle(micColor, micR, micCenter)
+    drawMicrophone(micCenter, micR, d)
+    if (!status.canHear) {
+        drawLine(Color.White, Offset(micCenter.x - micR * 0.55f, micCenter.y + micR * 0.55f), Offset(micCenter.x + micR * 0.55f, micCenter.y - micR * 0.55f), 3f * d, StrokeCap.Round)
+        // The reason, for the parent, on a second line under the HUD
+        labelPaint.textSize = 13f * d
+        labelPaint.color = 0xFFB91C1C.toInt()
+        val messageX = 16f * d + labelPaint.measureText(status.message) / 2f
+        drawIntoCanvas { it.nativeCanvas.drawText(status.message, messageX, top + pillH + 17f * d, labelPaint) }
+    }
+
+    if (sim.isVoiceRoundOver) drawVoiceResult(sim.voiceScore, total, d)
+}
+
+private fun DrawScope.drawStar(center: Offset, outerR: Float, color: Color) {
+    hudStarPath.reset()
+    for (i in 0 until 10) {
+        val angle = (i * 36f - 90f) * (PI.toFloat() / 180f)
+        val radius = if (i % 2 == 0) outerR else outerR * 0.48f
+        val px = center.x + cos(angle) * radius
+        val py = center.y + sin(angle) * radius
+        if (i == 0) hudStarPath.moveTo(px, py) else hudStarPath.lineTo(px, py)
+    }
+    hudStarPath.close()
+    drawPath(hudStarPath, color)
+}
+
+private fun DrawScope.drawMicrophone(center: Offset, r: Float, d: Float) {
+    val bodyW = r * 0.42f
+    val bodyH = r * 0.72f
+    val bodyTop = center.y - r * 0.58f
+    drawRoundRect(Color.White, Offset(center.x - bodyW / 2f, bodyTop), Size(bodyW, bodyH), CornerRadius(bodyW / 2f))
+    // The cup under the capsule, then the stem
+    val cupR = r * 0.40f
+    val cupCenterY = bodyTop + bodyH - cupR * 0.75f
+    drawArc(
+        color = Color.White,
+        startAngle = 0f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(center.x - cupR, cupCenterY - cupR),
+        size = Size(cupR * 2f, cupR * 2f),
+        style = Stroke(width = 2f * d, cap = StrokeCap.Round)
+    )
+    drawLine(
+        Color.White,
+        Offset(center.x, cupCenterY + cupR),
+        Offset(center.x, cupCenterY + cupR + r * 0.16f),
+        2f * d,
+        StrokeCap.Round
+    )
+}
+
+private fun DrawScope.drawVoiceResult(score: Int, total: Int, d: Float) {
+    drawRect(Color.Black.copy(alpha = 0.45f))
+    val cardW = minOf(340f * d, size.width * 0.7f)
+    val cardH = minOf(230f * d, size.height * 0.62f)
+    val topLeft = Offset((size.width - cardW) / 2f, (size.height - cardH) / 2f + 14f * d)
+    val corner = CornerRadius(28f * d)
+    drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(topLeft.x, topLeft.y + 6f * d), Size(cardW, cardH), corner)
+    drawRoundRect(Color.White, topLeft, Size(cardW, cardH), corner)
+    drawRoundRect(HUD_GOLD, topLeft, Size(cardW, cardH), corner, style = Stroke(width = 5f * d))
+
+    val cx = size.width / 2f
+    drawStar(Offset(cx, topLeft.y + cardH * 0.27f), cardH * 0.19f, Color(0xFFFFB703))
+
+    glyphPaint.color = 0xFF1E293B.toInt()
+    glyphPaint.clearShadowLayer()
+    drawCenteredGlyph("$score / $total", cx, topLeft.y + cardH * 0.62f, cardH * 0.24f, cardW * 0.8f)
+
+    labelPaint.color = 0xFF475569.toInt()
+    labelPaint.textSize = minOf(18f * d, cardH * 0.09f)
+    drawIntoCanvas { it.nativeCanvas.drawText("Tap to play again", cx, topLeft.y + cardH * 0.90f, labelPaint) }
 }
 
 private fun DrawScope.drawLetterTile(

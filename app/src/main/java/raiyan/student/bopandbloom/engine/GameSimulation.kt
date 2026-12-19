@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.Color
 import raiyan.student.bopandbloom.audio.BabyAudioEngine
 import raiyan.student.bopandbloom.audio.SynthTimbre
 import raiyan.student.bopandbloom.model.*
+import raiyan.student.bopandbloom.speech.SpokenForms
+import raiyan.student.bopandbloom.speech.SpokenMatcher
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -45,15 +47,17 @@ class GameSimulation(
         private const val TUTORIAL_MAX_PROMPTS = 4
         private const val TUTORIAL_TAPS_TO_PASS = 3
         private const val TUTORIAL_PRAISE_DELAY_SECONDS = 0.9f
-        private val DIGIT_NAMES = arrayOf(
-            "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"
-        )
+        private val DIGIT_NAMES = SpokenForms.DIGIT_NAMES
 
         const val MAX_STATIC_ITEMS = 64
         /** Idle breathing of the chart tiles, far below the 3 Hz photosensitivity limit. */
         const val STATIC_IDLE_WAVE_HZ = 0.4f
         private const val STATIC_PRESS_DECAY_PER_SECOND = 2.4f
         private const val MAX_POINTER_SLOTS = 32
+
+        /** A finished "say it" round ignores taps this long, so a resting hand does not restart it. */
+        const val VOICE_RESTART_DELAY_SECONDS = 1.2f
+        private val VOICE_GREEN = Color(0xFF22C55E)
     }
 
     private val englishTags = listOf("en-US")
@@ -78,6 +82,7 @@ class GameSimulation(
                 stopTutorial()
                 evaluateTutorial()
             }
+            refreshVoiceGame()
         }
 
     /** Parent setting: letters and colors either float (bubbles, raindrops) or all stay on screen. */
@@ -85,27 +90,26 @@ class GameSimulation(
         set(value) {
             if (field == value) return
             field = value
-            for (bubble in bubbles) bubble.active = false
-            for (drop in raindrops) drop.active = false
-            for (flower in flowers) flower.active = false
-            bubbleSpawnTimer = 0f
-            rainSpawnTimer = 0f
-            currentAlphabetIndex = 0
-            resetStaticTiles()
-            tutorialTargetBubble = null
-            tutorialTargetDrop = null
-            hasTutorialTarget = false
+            clearFloatingActors()
         }
 
+    /** The chart is shown for "Show All" and always for the "say it" game. */
     val isStaticDisplay: Boolean
-        get() = displayMode == DisplayMode.STATIC && worldType.supportsStaticDisplay
+        get() = isVoiceGame || (displayMode == DisplayMode.STATIC && worldType.supportsStaticDisplay)
 
     val staticItemCount: Int
         get() = when {
             !isStaticDisplay -> 0
             worldType == WorldType.COLOR_RAIN -> DropColor.entries.size
+            worldType == WorldType.BUBBLE_COUNT -> DIGIT_NAMES.size
             else -> Alphabets.forWorld(worldType)?.size ?: 0
         }
+
+    /** What a chart tile shows: a letter, or a digit in Bubble Pop & Count. Null for color tiles. */
+    fun staticGlyph(index: Int): String? = when (worldType) {
+        WorldType.BUBBLE_COUNT -> index.toString()
+        else -> Alphabets.forWorld(worldType)?.getOrNull(index)?.glyph
+    }
 
     /** Arabic charts read right to left. */
     val isStaticRightToLeft: Boolean
@@ -128,7 +132,54 @@ class GameSimulation(
     val staticPress = FloatArray(MAX_STATIC_ITEMS)
     private val lastStaticTileSlots = IntArray(MAX_POINTER_SLOTS) { -1 }
 
-    var ageMode: AgeMode by mutableStateOf(AgeMode.TODDLER_12_24M)
+    private var _ageMode by mutableStateOf(AgeMode.TODDLER_12_24M)
+    var ageMode: AgeMode
+        get() = _ageMode
+        set(value) {
+            if (_ageMode == value) return
+            val wasVoiceGame = isVoiceGame
+            _ageMode = value
+            if (wasVoiceGame != isVoiceGame) clearFloatingActors()
+            refreshVoiceGame()
+        }
+
+    // "Say it" game for ages 2+: the child says a letter or number and its tile turns green.
+    val isVoiceGame: Boolean
+        get() = _ageMode == AgeMode.PRESCHOOL_2_PLUS && worldType.supportsVoiceGame
+
+    /** Tiles the child has said in this round. */
+    val voiceMatched = BooleanArray(MAX_STATIC_ITEMS)
+    var voiceScore = 0
+        private set
+    var isVoiceRoundOver = false
+        private set
+    var voiceTimeLeft = 0f
+        private set
+
+    /** Parent setting: seconds allowed for a round, or 0 for no limit. Changing it starts a new round. */
+    var voiceTimeLimitSeconds: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            if (isVoiceGame) startVoiceRound()
+        }
+
+    /** Set by the app from the speech recognizer. The round timer waits while the game cannot hear. */
+    var voiceStatus: VoiceInputStatus by mutableStateOf(VoiceInputStatus.PAUSED)
+
+    /** Loudness the microphone hears, 0 to 1, for the listening indicator. */
+    var micLevel = 0f
+
+    /** True while the game needs the microphone. */
+    val wantsMicrophone: Boolean
+        get() = isVoiceGame && !isVoiceRoundOver && sessionPhase != SessionPhase.COMPLETED
+
+    val voiceLanguageTag: String
+        get() = worldType.voiceLanguageTag
+
+    private var voiceMatcher: SpokenMatcher? = null
+    private var voiceRoundWorld: WorldType? = null
+    private var voiceOverElapsed = 0f
     var defaultTimbre: SynthTimbre by mutableStateOf(SynthTimbre.MARIMBA)
     var isHalalModeEnabled: Boolean by mutableStateOf(false)
 
@@ -147,7 +198,7 @@ class GameSimulation(
         set(value) {
             if (_sessionPhase != value) {
                 _sessionPhase = value
-                notePlayer.setBackgroundMusicSuspended(value == SessionPhase.COMPLETED)
+                refreshMusicSuspension()
             }
         }
     var sessionTimerMinutes: Int = 0 // 0 = off, 5, 10, 15
@@ -271,6 +322,129 @@ class GameSimulation(
         sessionPhase = SessionPhase.PLAYING
     }
 
+    /** Removes bubbles, raindrops and flowers when a world switches between floating and chart. */
+    private fun clearFloatingActors() {
+        for (bubble in bubbles) bubble.active = false
+        for (drop in raindrops) drop.active = false
+        for (flower in flowers) flower.active = false
+        bubbleSpawnTimer = 0f
+        rainSpawnTimer = 0f
+        currentBubbleNumber = 0
+        currentAlphabetIndex = 0
+        resetStaticTiles()
+        tutorialTargetBubble = null
+        tutorialTargetDrop = null
+        hasTutorialTarget = false
+    }
+
+    /** Background music stops on the wind-down screen and while the microphone listens. */
+    private fun refreshMusicSuspension() {
+        notePlayer.setBackgroundMusicSuspended(sessionPhase == SessionPhase.COMPLETED || isVoiceGame)
+    }
+
+    private fun refreshVoiceGame() {
+        refreshMusicSuspension()
+        if (!isVoiceGame) {
+            voiceRoundWorld = null
+        } else if (voiceRoundWorld != worldType) {
+            startVoiceRound()
+        }
+    }
+
+    private fun startVoiceRound() {
+        voiceRoundWorld = worldType
+        voiceMatcher = SpokenForms.forWorld(worldType)?.let { SpokenMatcher(it) }
+        voiceMatched.fill(false)
+        voiceScore = 0
+        isVoiceRoundOver = false
+        voiceOverElapsed = 0f
+        voiceTimeLeft = voiceTimeLimitSeconds.toFloat()
+        resetStaticTiles()
+        val prompt = voicePrompt()
+        activeBannerWord = prompt
+        bannerAlpha = 1f
+        // A first-run tutorial speaks the same prompt itself
+        if (!isTutorialActive) speechManager.speak(prompt, englishTags)
+    }
+
+    // "The letters", not "a letter": the phone hears a few said in a row far better than one alone
+    private fun voicePrompt(): String =
+        if (worldType == WorldType.BUBBLE_COUNT) "Say the numbers!" else "Say the letters!"
+
+    private fun finishVoiceRound() {
+        isVoiceRoundOver = true
+        voiceOverElapsed = 0f
+        val total = staticItemCount
+        val timbre = getResolvedTimbre(SynthTimbre.MARIMBA)
+        notePlayer.playFrequency(523.25f, timbre, 0.30f, 0.8f)
+        notePlayer.playFrequency(659.25f, timbre, 0.26f, 0.8f)
+        notePlayer.playFrequency(783.99f, timbre, 0.24f, 0.9f)
+        val praise = when {
+            voiceScore >= total -> "Wonderful! You said all $total!"
+            voiceScore > 0 -> "Great job! $voiceScore out of $total."
+            else -> "Time is up. Let's try again!"
+        }
+        activeBannerWord = praise
+        bannerAlpha = 1f
+        speechManager.speak(praise, englishTags)
+    }
+
+    private fun updateVoiceGame(dt: Float) {
+        if (isVoiceRoundOver) {
+            voiceOverElapsed += dt
+            return
+        }
+        if (voiceTimeLimitSeconds > 0 && voiceStatus.canHear) {
+            voiceTimeLeft = (voiceTimeLeft - dt).coerceAtLeast(0f)
+            if (voiceTimeLeft <= 0f) finishVoiceRound()
+        }
+    }
+
+    /**
+     * Called with what the speech recognizer heard, best guess first. Tiles named for the first
+     * time turn green and score a point each. Returns how many points were just scored.
+     */
+    fun onSpeechHeard(alternatives: List<String>): Int {
+        if (!wantsMicrophone) return 0
+        val matcher = voiceMatcher ?: return 0
+        layoutStaticGrid()
+        val named = matcher.match(alternatives) { voiceMatched[it] }
+        if (named.isEmpty()) return 0
+
+        var scored = 0
+        val shown = StringBuilder()
+        for (index in named) {
+            if (index >= staticItemCount) continue
+            if (shown.isNotEmpty()) shown.append("  ")
+            shown.append(staticGlyph(index))
+            staticPress[index] = 1f
+            if (voiceMatched[index]) continue
+            voiceMatched[index] = true
+            voiceScore++
+            scored++
+            spawnParticleBurst(
+                Offset(staticTileCenterX(index), staticTileCenterY(index)),
+                VOICE_GREEN,
+                count = 10,
+                speed = 170f * density
+            )
+        }
+        activeBannerWord = shown.toString()
+        bannerAlpha = 1f
+
+        val note = BabyAudioEngine.PENTATONIC_FREQS[named.first() % BabyAudioEngine.PENTATONIC_FREQS.size]
+        if (scored > 0) {
+            // A bright two-note chime for a new point; nothing is spoken, so the microphone stays open
+            notePlayer.playFrequency(note, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+            notePlayer.playFrequency(note * 1.5f, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.28f, 0.7f)
+            if (isTutorialActive && tutorialStage == TutorialStage.HINTING) onTutorialTap(hitTarget = true)
+            if (voiceScore >= staticItemCount) finishVoiceRound()
+        } else {
+            notePlayer.playFrequency(note, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.20f, 0.3f)
+        }
+        return scored
+    }
+
     /** Fits every item on one screen, using the column count that gives the largest tiles. */
     fun layoutStaticGrid() {
         val count = staticItemCount
@@ -370,6 +544,11 @@ class GameSimulation(
             spawnParticleBurst(center, color.color, burst, burstSpeed)
             notePlayer.playFrequency(color.freqHz * 1.5f, getResolvedTimbre(SynthTimbre.MARIMBA), 0.36f, 0.5f)
             announceWord(color.label)
+        } else if (worldType == WorldType.BUBBLE_COUNT) {
+            spawnParticleBurst(center, Color(0xFFFFD166), burst, burstSpeed)
+            val note = BabyAudioEngine.PENTATONIC_FREQS[index % BabyAudioEngine.PENTATONIC_FREQS.size]
+            notePlayer.playFrequency(note, getResolvedTimbre(SynthTimbre.MUSIC_BOX), 0.38f, 0.6f)
+            announceWord("${DIGIT_NAMES[index]}!")
         } else {
             val letter = Alphabets.forWorld(worldType)?.getOrNull(index) ?: return
             spawnParticleBurst(center, Color(0xFFFFD166), burst, burstSpeed)
@@ -540,6 +719,7 @@ class GameSimulation(
     }
 
     private fun tutorialPrompt(): String = when {
+        isVoiceGame -> voicePrompt()
         isStaticDisplay && worldType == WorldType.COLOR_RAIN -> "Tap a color!"
         isStaticDisplay -> "Tap a letter!"
         else -> floatingTutorialPrompt()
@@ -672,8 +852,9 @@ class GameSimulation(
             lastProcessedBeatStep = currentStep
         }
 
-        // 3. Auto-Rotate World Timer Step (paused while a first-run tutorial is teaching)
-        if (isAutoRotateEnabled && !isTutorialActive) {
+        // 3. Auto-Rotate World Timer Step (paused while a first-run tutorial is teaching
+        // and while a "say it" round is being played)
+        if (isAutoRotateEnabled && !isTutorialActive && !wantsMicrophone) {
             autoRotateTimer += clampedDt
             if (autoRotateTimer >= 45f) {
                 autoRotateTimer = 0f
@@ -714,13 +895,14 @@ class GameSimulation(
             WorldType.PEEK_A_BOO -> updatePeekABoo(clampedDt)
             WorldType.STARLIGHT_LULLABY -> updateStarlight(clampedDt)
             WorldType.SHAPE_MATCH -> updateShapeMatch(clampedDt)
-            WorldType.BUBBLE_COUNT -> updateBubbleCount(clampedDt)
+            WorldType.BUBBLE_COUNT,
             WorldType.ENGLISH_ALPHABET,
             WorldType.BENGALI_ALPHABET,
             WorldType.ARABIC_ALPHABET ->
                 if (isStaticDisplay) updateStaticChart(clampedDt) else updateBubbleCount(clampedDt)
         }
 
+        if (isVoiceGame) updateVoiceGame(clampedDt)
         updateTutorial(clampedDt)
     }
 
@@ -886,6 +1068,12 @@ class GameSimulation(
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
         spawnRipple(position, pickRippleColor())
 
+        // A finished "say it" round shows the score; a tap starts the next round
+        if (isVoiceGame && isVoiceRoundOver) {
+            if (voiceOverElapsed >= VOICE_RESTART_DELAY_SECONDS) startVoiceRound()
+            return
+        }
+
         // Evaluate the tutorial hit against the target as it was drawn, before the tap moves anything.
         val trackTutorial = isTutorialActive && tutorialStage == TutorialStage.HINTING
         val tutorialHit = trackTutorial && hasTutorialTarget &&
@@ -902,7 +1090,7 @@ class GameSimulation(
                 handleStarlightTouch(pointerId, position, normX, isInitialTap = true)
             }
             WorldType.SHAPE_MATCH -> handleShapeTouch(position, normX)
-            WorldType.BUBBLE_COUNT -> handleBubbleTouch(position, normX, isDrag = false)
+            WorldType.BUBBLE_COUNT,
             WorldType.ENGLISH_ALPHABET,
             WorldType.BENGALI_ALPHABET,
             WorldType.ARABIC_ALPHABET ->
@@ -915,6 +1103,7 @@ class GameSimulation(
 
     fun onPointerMove(pointerId: Long, position: Offset) {
         if (sessionPhase == SessionPhase.COMPLETED) return
+        if (isVoiceGame && isVoiceRoundOver) return
         if (shouldRateLimitPointer(pointerId)) return
 
         val normX = (position.x / maxOf(1f, canvasWidth)).coerceIn(0f, 1f)
@@ -1240,7 +1429,7 @@ class GameSimulation(
     ) {
         activeBannerWord = word
         bannerAlpha = 1f
-        if (ageMode == AgeMode.TODDLER_12_24M ||
+        if (ageMode != AgeMode.INFANT_6_12M ||
             worldType == WorldType.PEEK_A_BOO ||
             worldType == WorldType.SHAPE_MATCH ||
             worldType.isBubbleWorld ||

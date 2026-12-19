@@ -182,18 +182,18 @@ class StaticDisplayTest {
 
         clock.advanceMillis(100)
         sim.onPointerMove(7L, Offset(sim.staticTileCenterX(0) + 5f, y + 5f))
-        assertEquals("Moving inside the same tile stays quiet", listOf("Ay"), wordSpeaker.spokenWords)
+        assertEquals("Moving inside the same tile stays quiet", listOf("Ei"), wordSpeaker.spokenWords)
 
         clock.advanceMillis(100)
         sim.onPointerMove(7L, Offset(sim.staticTileCenterX(1), y))
         clock.advanceMillis(100)
         sim.onPointerMove(7L, Offset(sim.staticTileCenterX(2), y))
-        assertEquals(listOf("Ay", "Bee", "Cee"), wordSpeaker.spokenWords)
+        assertEquals(listOf("Ei", "Bee", "Cee"), wordSpeaker.spokenWords)
 
         clock.advanceMillis(100)
         sim.onPointerUp(7L)
         sim.onPointerDown(7L, Offset(sim.staticTileCenterX(2), y))
-        assertEquals("A new tap repeats the tile", listOf("Ay", "Bee", "Cee", "Cee"), wordSpeaker.spokenWords)
+        assertEquals("A new tap repeats the tile", listOf("Ei", "Bee", "Cee", "Cee"), wordSpeaker.spokenWords)
     }
 
     @Test
@@ -209,7 +209,7 @@ class StaticDisplayTest {
     fun testTouchBelowOrBesideTheChartSnapsToTheNearestTile() {
         showAll(WorldType.ENGLISH_ALPHABET)
         sim.onPointerDown(1L, Offset(1f, sim.staticTileCenterY(0)))
-        assertEquals(listOf("Ay"), wordSpeaker.spokenWords)
+        assertEquals(listOf("Ei"), wordSpeaker.spokenWords)
     }
 
     @Test

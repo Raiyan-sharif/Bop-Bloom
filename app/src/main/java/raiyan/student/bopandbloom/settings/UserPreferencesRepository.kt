@@ -33,6 +33,7 @@ data class UserPreferencesState(
     val musicVolume: Float = 0.6f,
     val voiceGender: VoiceGender = VoiceGender.FEMALE,
     val displayMode: DisplayMode = DisplayMode.FLOATING,
+    val voiceTimeLimitSeconds: Int = 0,
     val seenTutorialWorlds: Set<WorldType> = emptySet()
 )
 
@@ -51,6 +52,7 @@ class UserPreferencesRepository(private val context: Context) {
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
+        val VOICE_TIME_LIMIT_SECONDS = intPreferencesKey("voice_time_limit_seconds")
         val SEEN_TUTORIAL_WORLDS = stringSetPreferencesKey("seen_tutorial_worlds")
     }
 
@@ -75,6 +77,7 @@ class UserPreferencesRepository(private val context: Context) {
                     .getOrDefault(VoiceGender.FEMALE),
                 displayMode = runCatching { DisplayMode.valueOf(prefs[Keys.DISPLAY_MODE] ?: "") }
                     .getOrDefault(DisplayMode.FLOATING),
+                voiceTimeLimitSeconds = (prefs[Keys.VOICE_TIME_LIMIT_SECONDS] ?: 0).coerceIn(0, 3600),
                 seenTutorialWorlds = (prefs[Keys.SEEN_TUTORIAL_WORLDS] ?: emptySet())
                     .mapNotNull { name -> runCatching { WorldType.valueOf(name) }.getOrNull() }
                     .toSet()
@@ -150,6 +153,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDisplayMode(mode: DisplayMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DISPLAY_MODE] = mode.name
+        }
+    }
+
+    suspend fun setVoiceTimeLimitSeconds(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.VOICE_TIME_LIMIT_SECONDS] = seconds.coerceIn(0, 3600)
         }
     }
 

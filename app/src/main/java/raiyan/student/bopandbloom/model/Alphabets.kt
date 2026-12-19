@@ -9,8 +9,9 @@ data class AlphabetLetter(val glyph: String, val spoken: String = glyph)
 
 object Alphabets {
 
+    // "Ei" and not "Ay": Google's voice reads "Ay" like the letter I
     val english: List<AlphabetLetter> = listOf(
-        "A" to "Ay", "B" to "Bee", "C" to "Cee", "D" to "Dee", "E" to "Ee", "F" to "Eff",
+        "A" to "Ei", "B" to "Bee", "C" to "Cee", "D" to "Dee", "E" to "Ee", "F" to "Eff",
         "G" to "Gee", "H" to "Aitch", "I" to "Eye", "J" to "Jay", "K" to "Kay", "L" to "El",
         "M" to "Em", "N" to "En", "O" to "Oh", "P" to "Pee", "Q" to "Cue", "R" to "Are",
         "S" to "Ess", "T" to "Tee", "U" to "You", "V" to "Vee", "W" to "Double you",

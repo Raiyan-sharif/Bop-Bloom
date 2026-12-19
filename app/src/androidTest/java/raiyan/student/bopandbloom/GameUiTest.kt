@@ -299,13 +299,19 @@ class GameUiTest {
     private fun showParentControls(
         onExitApp: () -> Unit = {},
         onSelectVoiceGender: (VoiceGender) -> Unit = {},
-        onSelectDisplayMode: (DisplayMode) -> Unit = {}
+        onSelectDisplayMode: (DisplayMode) -> Unit = {},
+        ageMode: AgeMode = AgeMode.TODDLER_12_24M,
+        isMicrophoneAllowed: Boolean = true,
+        voiceProblem: String = "",
+        onSelectAgeMode: (AgeMode) -> Unit = {},
+        onSelectVoiceTimeLimit: (Int) -> Unit = {},
+        onAllowMicrophone: () -> Unit = {}
     ) {
         composeTestRule.setContent {
             BopAndBloomTheme {
                 ParentSettingsSheet(
                     selectedWorld = WorldType.ANIMAL_CHOIR,
-                    selectedAgeMode = AgeMode.TODDLER_12_24M,
+                    selectedAgeMode = ageMode,
                     selectedTimbre = SynthTimbre.MARIMBA,
                     masterVolume = 0.8f,
                     isMuted = false,
@@ -314,13 +320,16 @@ class GameUiTest {
                     musicVolume = 0.6f,
                     selectedVoiceGender = VoiceGender.FEMALE,
                     selectedDisplayMode = DisplayMode.FLOATING,
+                    voiceTimeLimitSeconds = 0,
+                    isMicrophoneAllowed = isMicrophoneAllowed,
+                    voiceProblem = voiceProblem,
                     needsVoiceInstall = false,
                     sessionTimerMinutes = 0,
                     isAutoRotateEnabled = false,
                     isScreenPinned = false,
                     showPinningGuidance = false,
                     onSelectWorld = {},
-                    onSelectAgeMode = {},
+                    onSelectAgeMode = onSelectAgeMode,
                     onSelectTimbre = {},
                     onVolumeChange = {},
                     onMuteToggle = {},
@@ -329,6 +338,8 @@ class GameUiTest {
                     onMusicVolumeChange = {},
                     onSelectVoiceGender = onSelectVoiceGender,
                     onSelectDisplayMode = onSelectDisplayMode,
+                    onSelectVoiceTimeLimit = onSelectVoiceTimeLimit,
+                    onAllowMicrophone = onAllowMicrophone,
                     onInstallVoice = {},
                     onReplayTutorial = {},
                     onSelectSessionTimer = {},
@@ -371,6 +382,49 @@ class GameUiTest {
         composeTestRule.onNodeWithText("Floating").performScrollTo().assertIsDisplayed().assertIsSelected()
         composeTestRule.onNodeWithText("Show All").performScrollTo().assertIsNotSelected().performClick()
         assertEquals(DisplayMode.STATIC, selected)
+    }
+
+    @Test
+    fun verifyParentControlsOffersTheAgeTwoPlusMode() {
+        var selected: AgeMode? = null
+        showParentControls(onSelectAgeMode = { selected = it })
+
+        composeTestRule.onNodeWithText("12–24 Months").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("Say It Game").assertDoesNotExist()
+        composeTestRule.onNodeWithText("2+ Years").performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(AgeMode.PRESCHOOL_2_PLUS, selected)
+    }
+
+    @Test
+    fun verifyAgeTwoPlusShowsTheSayItGameTimeLimitChoices() {
+        var seconds = -1
+        showParentControls(ageMode = AgeMode.PRESCHOOL_2_PLUS, onSelectVoiceTimeLimit = { seconds = it })
+
+        composeTestRule.onNodeWithText("2+ Years").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("Say It Game").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("No limit").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("2 Min").performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(120, seconds)
+        composeTestRule.onNodeWithText("Allow microphone").assertDoesNotExist()
+    }
+
+    @Test
+    fun verifyAgeTwoPlusAsksForTheMicrophoneWhenItIsOff() {
+        var asked = false
+        showParentControls(
+            ageMode = AgeMode.PRESCHOOL_2_PLUS,
+            isMicrophoneAllowed = false,
+            onAllowMicrophone = { asked = true }
+        )
+
+        composeTestRule.onNodeWithText("Allow microphone").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(asked)
+    }
+
+    @Test
+    fun verifyAgeTwoPlusTellsTheParentWhyVoiceIsNotWorking() {
+        showParentControls(ageMode = AgeMode.PRESCHOOL_2_PLUS, voiceProblem = "Voice needs internet")
+        composeTestRule.onNodeWithText("Voice needs internet.").performScrollTo().assertIsDisplayed()
     }
 
     @Test

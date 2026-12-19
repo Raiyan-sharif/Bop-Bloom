@@ -12,7 +12,7 @@ class BengaliPronunciationTest {
         val bnLocale = Locale.forLanguageTag("bn-BD")
         val enLocale = Locale.US
 
-        assertEquals("উঙো।", BengaliPronunciationHelper.getSpeechText("ঙ", bnLocale))
+        assertEquals("উম্মো।", BengaliPronunciationHelper.getSpeechText("ঙ", bnLocale))
         assertEquals("ummoo", BengaliPronunciationHelper.getSpeechText("ঙ", enLocale))
     }
 

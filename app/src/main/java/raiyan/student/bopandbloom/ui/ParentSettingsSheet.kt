@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PushPin
@@ -57,6 +58,9 @@ fun ParentSettingsSheet(
     musicVolume: Float,
     selectedVoiceGender: VoiceGender,
     selectedDisplayMode: DisplayMode,
+    voiceTimeLimitSeconds: Int,
+    isMicrophoneAllowed: Boolean,
+    voiceProblem: String,
     needsVoiceInstall: Boolean,
     sessionTimerMinutes: Int,
     isAutoRotateEnabled: Boolean,
@@ -72,6 +76,8 @@ fun ParentSettingsSheet(
     onMusicVolumeChange: (Float) -> Unit,
     onSelectVoiceGender: (VoiceGender) -> Unit,
     onSelectDisplayMode: (DisplayMode) -> Unit,
+    onSelectVoiceTimeLimit: (Int) -> Unit,
+    onAllowMicrophone: () -> Unit,
     onInstallVoice: () -> Unit,
     onReplayTutorial: () -> Unit,
     onSelectSessionTimer: (Int) -> Unit,
@@ -225,7 +231,10 @@ fun ParentSettingsSheet(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AgeMode.entries.forEach { mode ->
                     FilterChip(
                         selected = mode == selectedAgeMode,
@@ -240,6 +249,79 @@ fun ParentSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
+
+            if (selectedAgeMode == AgeMode.PRESCHOOL_2_PLUS) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 3b. "Say it" game for ages 2+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Rounded.Mic, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Say It Game",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "In the English, Bengali and Arabic alphabets and in Bubble Pop & Count, your child " +
+                        "says the letters or numbers. Each one said correctly turns green and scores a point. " +
+                        "Tapping a tile says it aloud.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Text(
+                    text = "Tip: the phone hears a few said in a row (\"A, B, C\" or \"1, 2, 3\") much better " +
+                        "than a single one. A single letter may need to be said twice.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(text = "Round time limit", style = MaterialTheme.typography.bodyMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 60, 120, 180).forEach { seconds ->
+                        FilterChip(
+                            selected = seconds == voiceTimeLimitSeconds,
+                            onClick = { onSelectVoiceTimeLimit(seconds) },
+                            label = { Text(if (seconds == 0) "No limit" else "${seconds / 60} Min") }
+                        )
+                    }
+                }
+                if (!isMicrophoneAllowed) {
+                    Text(
+                        text = "The microphone is off, so the game cannot hear your child.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Button(onClick = onAllowMicrophone, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(imageVector = Icons.Rounded.Mic, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Allow microphone")
+                    }
+                } else if (voiceProblem.isNotEmpty()) {
+                    Text(
+                        text = "$voiceProblem.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                Text(
+                    text = "Speech is recognised by the phone's speech service (usually Google's), which may use " +
+                        "the internet. The microphone is on only while this game is on screen, and background " +
+                        "music pauses so your child can be heard.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 

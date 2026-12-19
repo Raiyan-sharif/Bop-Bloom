@@ -3,6 +3,7 @@ package raiyan.student.bopandbloom.speech
 import android.content.Context
 import android.content.Intent
 import android.content.res.AssetManager
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -11,6 +12,7 @@ import raiyan.student.bopandbloom.model.Alphabets
 import raiyan.student.bopandbloom.model.VoiceGender
 import raiyan.student.bopandbloom.model.WorldType
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Child-paced speech: recorded letter clips when the app bundles them, otherwise Text-to-Speech
@@ -28,6 +30,8 @@ class BabySpeechManager(
         val DEFAULT_LANGUAGE_TAGS = listOf("bn-BD", "bn-IN", "en-US")
         private const val DEFAULT_SPEECH_RATE = 0.85f
         private const val NATIVE_LETTER_SPEECH_RATE = 0.82f
+        // If the voice engine never reports the end of an utterance, stop waiting for it
+        private const val MAX_UTTERANCE_MS = 8000L
     }
 
     private var tts: TextToSpeech? = null
@@ -37,9 +41,23 @@ class BabySpeechManager(
         audioEngine?.isDuckedBySpeech = playing
     }
 
+    // The utterance the phone's voice is speaking now; cleared from the engine's callback thread
+    private val speakingUtterance = AtomicReference<String?>(null)
+    @Volatile
+    private var speakingSince = 0L
+    private var utteranceCounter = 0
+
     /** True while a recorded letter clip (not the phone's voice) is speaking. Main thread only. */
     val isClipPlaying: Boolean
         get() = clipPlayer.isPlaying
+
+    /**
+     * True while the app itself is talking, by voice or by clip. The "say it" game does not
+     * listen during this, so the microphone never scores the app's own words. Main thread only.
+     */
+    val isSpeaking: Boolean
+        get() = clipPlayer.isPlaying ||
+            (speakingUtterance.get() != null && SystemClock.elapsedRealtime() - speakingSince < MAX_UTTERANCE_MS)
 
     @Volatile
     var isReady = false
@@ -94,11 +112,17 @@ class BabySpeechManager(
 
             override fun onDone(utteranceId: String?) {
                 audioEngine?.isDuckedBySpeech = false
+                speakingUtterance.compareAndSet(utteranceId, null)
             }
 
             @Suppress("DEPRECATION")
             override fun onError(utteranceId: String?) {
                 audioEngine?.isDuckedBySpeech = false
+                speakingUtterance.compareAndSet(utteranceId, null)
+            }
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                speakingUtterance.compareAndSet(utteranceId, null)
             }
         })
     }
@@ -175,8 +199,11 @@ class BabySpeechManager(
         val targetLocale = appliedLocale ?: Locale.US
         val speechText = BengaliPronunciationHelper.getSpeechText(word, targetLocale)
 
-        val utteranceId = "bop_${System.currentTimeMillis()}"
+        val utteranceId = "bop_${utteranceCounter++}"
+        speakingUtterance.set(utteranceId)
+        speakingSince = SystemClock.elapsedRealtime()
         val res = tts?.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (res != TextToSpeech.SUCCESS) speakingUtterance.compareAndSet(utteranceId, null)
         return res == TextToSpeech.SUCCESS
     }
 
@@ -208,6 +235,7 @@ class BabySpeechManager(
 
     fun shutdown() {
         clipPlayer.release()
+        speakingUtterance.set(null)
         if (!isReady && tts == null) return
         isReady = false
         audioEngine?.isDuckedBySpeech = false

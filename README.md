@@ -11,7 +11,7 @@
   - `IslamicAmbientLayer`: Optional calm "nasheed-style" background generated in code (soft vocal hum drone + gentle duff at 60 BPM; no instruments, lyrics, or recordings). Mixed inside `SynthCore`, fades in/out click-free, and ducks hard while words are spoken.
   - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
   - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
-- **`speech/`**: `BabySpeechManager` providing child-paced speech: recorded letter clips when the app bundles them (`LetterClips`, `LetterClipPlayer`; file list in `LETTER_CLIPS.md`), otherwise Text-to-Speech with audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing. `UnicodeLetters` is the single Unicode normalization used for every script.
+- **`speech/`**: `BabySpeechManager` providing child-paced speech: recorded letter clips when the app bundles them (`LetterClips`, `LetterClipPlayer`; file list in `LETTER_CLIPS.md`), otherwise Text-to-Speech with audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing. `UnicodeLetters` is the single Unicode normalization used for every script. For the Say It game, `VoiceInputController` listens with the phone's speech recognition service and `SpokenMatcher` / `SpokenForms` decide which letters or numbers were said.
 - **`engine/`**: `GameSimulation` pure Kotlin engine using abstractions (`NotePlayer`, `WordSpeaker`, `GameClock`), preallocated object pools (`TouchRipple`, `SplashParticle`, `Raindrop`, `Flower`, `ConstellationEdge`), 15 Hz pointer rate-limiting, session wind-down timer (`SessionPhase`), auto-rotating worlds, and the once-per-world first-run baby tutorial (`TutorialStage`).
 - **`model/`**: Domain enums and pooled data structures (`WorldType`, `AgeMode`, `DisplayMode`, `AnimalSpecies`, `DropColor`, `HidingSpotType`) and the `Alphabets` letter data (glyph + native spoken name). `DropColor` holds 30 named colors at their standard sRGB values.
 - **`settings/`**: `UserPreferencesRepository` (Jetpack DataStore Preferences, including music and tutorial-seen state) and `GameViewModel` managing state survival across configuration changes and process death.
@@ -26,6 +26,12 @@ The **Letters & Colors Display** setting in Parent Controls applies to the three
 
 ### Recorded Letter Clips
 Alphabet letters can be spoken by recordings instead of the phone's voice. Drop one audio file per letter into `app/src/main/assets/letters/` and rebuild; a letter without a clip keeps using the phone's voice. `LETTER_CLIPS.md` lists every file name and the folder layout for female and male recordings.
+
+### Say It Game (ages 2+)
+Choosing **2+ Years** in Parent Controls turns the three alphabets and Bubble Pop & Count into a speaking game. Every letter (or the digits 0–9) is shown as a chart; the child says them, each one heard turns green, and the score shows as "said / total". **Round time limit** can be No limit, 1, 2 or 3 minutes. The round ends when everything is green or time is up, and a tap starts a new one. Tapping a tile still says it aloud, without scoring.
+
+- It uses the phone's own speech recognition (usually Google's), so it needs the microphone permission, asked when the parent picks the mode, and may need internet. The microphone is on only while the game is on screen.
+- The recognizer hears a few said in a row ("A, B, C", "1, 2, 3") far better than one letter alone. Measured on the emulator with a synthesized adult voice fed straight to Google's recognizer: English letters 1 of 26 said once but 23 of 26 said four in a row; numbers 2 of 10 and 9 of 10; Arabic letter names 14 of 28 and 22 of 28; Bengali letters 5 of 21 and 2 of 21. A child's voice through a real microphone was not measured.
 
 ### First-Run Baby Tutorial
 The first time each world opens, a pulsing halo and a gently tapping hand point at a real target while a voice says what to do ("Tap the cow!"). Tapping it (or any 3 taps) triggers a celebration and the world is saved as learned. Parents can use **Replay Baby Tutorial** in Parent Controls.
@@ -104,3 +110,7 @@ The first time each world opens, a pulsing halo and a gently tapping hand point 
 
 13. **Recorded Letter Clips**:
     - Add a recording for one letter (see `LETTER_CLIPS.md`) and rebuild. Verify that letter plays the recording in both Floating and Show All, other letters still use the phone's voice, game sounds lower while the clip plays, Mute silences it, and the Female / Male setting picks the matching folder. Verify clips still play with the phone's Bengali or Arabic voice data removed.
+
+14. **Say It Game (2+ Years)**:
+    - Pick 2+ Years in Parent Controls and allow the microphone. In English Alphabet say "A, B, C, D": verify those tiles turn green with a chime, the score counts up, and the microphone dot pulses with your voice. Say a single letter once and twice and note whether it is heard. Repeat with numbers in Bubble Pop & Count and with the Bengali and Arabic alphabets, with a child's voice if possible.
+    - Set a 1 minute limit: verify the timer counts down, the result card shows the score, and a tap starts a new round. Open Parent Controls or leave the app and verify the phone's microphone indicator turns off. Deny the microphone and verify the game screen says it cannot hear and Parent Controls offers **Allow microphone**. Turn on airplane mode and note whether each language still listens.

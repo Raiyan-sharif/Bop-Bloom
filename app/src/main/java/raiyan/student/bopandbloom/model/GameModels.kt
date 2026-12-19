@@ -25,6 +25,14 @@ enum class WorldType(val title: String, val subtitle: String, val emoji: String)
     val supportsStaticDisplay: Boolean
         get() = isAlphabet || this == COLOR_RAIN
 
+    /** Worlds with the "say it" game for ages 2+: the alphabets and the digits 0 to 9. */
+    val supportsVoiceGame: Boolean
+        get() = isAlphabet || this == BUBBLE_COUNT
+
+    /** Language the speech recognizer listens for in this world. */
+    val voiceLanguageTag: String
+        get() = speechLanguageTags.first()
+
     /** Preferred TTS locales for this world's words, best first. */
     val speechLanguageTags: List<String>
         get() = when (this) {
@@ -40,7 +48,8 @@ enum class WorldType(val title: String, val subtitle: String, val emoji: String)
 
 enum class AgeMode(val label: String, val description: String) {
     INFANT_6_12M("6–12 Months", "High-contrast bold colors & oversized targets"),
-    TODDLER_12_24M("12–24 Months", "Pastel worlds, particles & spoken vocabulary")
+    TODDLER_12_24M("12–24 Months", "Pastel worlds, particles & spoken vocabulary"),
+    PRESCHOOL_2_PLUS("2+ Years", "Say letters and numbers aloud to turn them green and score points")
 }
 
 enum class VoiceGender(val label: String) {

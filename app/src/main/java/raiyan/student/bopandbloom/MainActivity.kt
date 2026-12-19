@@ -1,21 +1,29 @@
 package raiyan.student.bopandbloom
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import raiyan.student.bopandbloom.model.AgeMode
 import raiyan.student.bopandbloom.settings.GameViewModel
 import raiyan.student.bopandbloom.ui.GameCanvasScreen
 import raiyan.student.bopandbloom.ui.ParentSettingsSheet
@@ -58,6 +67,25 @@ class MainActivity : ComponentActivity() {
                 // Bumped on resume so the native-voice check re-runs after installing voice data
                 var voiceCheckTick by remember { mutableIntStateOf(0) }
 
+                // Microphone for the "say it" game: asked for by the parent, never during play
+                var isResumed by remember { mutableStateOf(false) }
+                var isMicAllowed by remember { mutableStateOf(viewModel.voiceInput.hasPermission()) }
+                var micRequestedAt by remember { mutableLongStateOf(0L) }
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    isMicAllowed = granted
+                    // An instant refusal means Android no longer shows its dialog: open the app's settings
+                    if (!granted && SystemClock.elapsedRealtime() - micRequestedAt < 400L) openAppSettings()
+                }
+                val requestMicrophone = {
+                    micRequestedAt = SystemClock.elapsedRealtime()
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                SideEffect {
+                    viewModel.setGameInFront(isResumed && isLoaded && !showParentSheet)
+                }
+
                 // Dynamic Keep Screen On flag: ONLY during active play
                 DisposableEffect(showParentSheet, viewModel.simulation.isWindDownComplete) {
                     val shouldKeepOn = !showParentSheet && !viewModel.simulation.isWindDownComplete
@@ -78,14 +106,20 @@ class MainActivity : ComponentActivity() {
                                 hideSystemBars()
                                 isPinnedState = isScreenPinned()
                                 voiceCheckTick++
+                                isMicAllowed = viewModel.voiceInput.hasPermission()
+                                isResumed = true
                                 viewModel.audioEngine.start()
                             }
                             Lifecycle.Event.ON_PAUSE -> {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                isResumed = false
+                                // Stop listening at once, without waiting for the next frame
+                                viewModel.setGameInFront(false)
                                 viewModel.audioEngine.stop()
                             }
                             Lifecycle.Event.ON_STOP -> {
                                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                viewModel.releaseVoiceInput()
                                 viewModel.audioEngine.stop()
                             }
                             else -> Unit
@@ -139,13 +173,19 @@ class MainActivity : ComponentActivity() {
                             musicVolume = prefs.musicVolume,
                             selectedVoiceGender = prefs.voiceGender,
                             selectedDisplayMode = prefs.displayMode,
+                            voiceTimeLimitSeconds = prefs.voiceTimeLimitSeconds,
+                            isMicrophoneAllowed = isMicAllowed,
+                            voiceProblem = viewModel.simulation.voiceStatus.message,
                             needsVoiceInstall = needsVoiceInstall,
                             sessionTimerMinutes = prefs.sessionTimerMinutes,
                             isAutoRotateEnabled = prefs.isAutoRotateEnabled,
                             isScreenPinned = isPinnedState,
                             showPinningGuidance = showPinningGuidance,
                             onSelectWorld = { world -> viewModel.selectWorld(world) },
-                            onSelectAgeMode = { mode -> viewModel.selectAgeMode(mode) },
+                            onSelectAgeMode = { mode ->
+                                viewModel.selectAgeMode(mode)
+                                if (mode == AgeMode.PRESCHOOL_2_PLUS && !isMicAllowed) requestMicrophone()
+                            },
                             onSelectTimbre = { timbre -> viewModel.selectDefaultTimbre(timbre) },
                             onVolumeChange = { vol -> viewModel.setMasterVolume(vol) },
                             onMuteToggle = { muted -> viewModel.toggleMute(muted) },
@@ -154,6 +194,8 @@ class MainActivity : ComponentActivity() {
                             onMusicVolumeChange = { vol -> viewModel.setMusicVolume(vol) },
                             onSelectVoiceGender = { gender -> viewModel.selectVoiceGender(gender) },
                             onSelectDisplayMode = { mode -> viewModel.selectDisplayMode(mode) },
+                            onSelectVoiceTimeLimit = { seconds -> viewModel.selectVoiceTimeLimit(seconds) },
+                            onAllowMicrophone = { requestMicrophone() },
                             onInstallVoice = { openVoiceDataInstaller() },
                             onReplayTutorial = { viewModel.replayTutorials() },
                             onSelectSessionTimer = { min -> viewModel.setSessionTimerMinutes(min) },
@@ -204,6 +246,16 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
         }
     }
 
