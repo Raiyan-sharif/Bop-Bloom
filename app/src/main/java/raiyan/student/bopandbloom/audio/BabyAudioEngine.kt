@@ -12,7 +12,10 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import androidx.annotation.VisibleForTesting
 import kotlin.math.max
 
 /**
@@ -20,24 +23,49 @@ import kotlin.math.max
  *
  * Enforces strict thread isolation, audio focus management, route gain handling for headphone
  * unplugs, and multi-call lifecycle safety.
+ *
+ * [start], [stop] and the audio focus callbacks run on the main thread. Each [start] makes a new
+ * [Session] (a track and the thread feeding it), so a thread that is slow to finish can never mix
+ * with the next one: it only ever looks at its own session.
  */
 class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusChangeListener {
 
     companion object {
         val PENTATONIC_FREQS: FloatArray get() = SynthCore.PENTATONIC_FREQS
+
+        private const val RENDER_THREAD_NAME = "BopAndBloomAudio"
+
+        // A paused or full track accepts no audio (write returns 0): look again soon instead of spinning
+        private const val NOT_ACCEPTING_POLL_MS = 10L
+        private const val STOP_JOIN_MS = 150L
+
+        // The audio server can restart under us; bring the sound back a few times, then wait for the next start()
+        private const val MAX_AUTO_RESTARTS = 3
+    }
+
+    /** One run of the audio. Replaced by every [start]. */
+    private class Session(val track: AudioTrack) {
+        /** Cleared when the session ends, which is what stops its render thread. */
+        @Volatile
+        var isActive = true
+        var thread: Thread? = null
     }
 
     val synthCore: SynthCore
     val sampleRate: Int
     val framesPerBuffer: Int
 
-    private var audioTrack: AudioTrack? = null
-    private var renderThread: Thread? = null
+    private var session: Session? = null
+    private var wantsAudio = false
+    private var autoRestarts = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
 
-    @Volatile
-    private var isRunning = false
+    /** The track being played now, if any. For tests that need to make it fail. */
+    @get:VisibleForTesting
+    internal val activeTrack: AudioTrack?
+        get() = session?.track
 
     var masterVolume: Float
         get() = synthCore.masterVolume
@@ -117,15 +145,56 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
     }
 
     fun start() {
-        if (isRunning) return
+        wantsAudio = true
+        autoRestarts = 0
+        beginSession()
+    }
+
+    fun stop() {
+        wantsAudio = false
+        mainHandler.removeCallbacksAndMessages(null)
+        endSession()
+    }
+
+    private fun beginSession() {
+        if (session != null) return
 
         // 1. Request Audio Focus & check result before playing
-        val focusGranted = requestAudioFocus()
-        if (!focusGranted) return
+        if (!requestAudioFocus()) return
 
         registerNoisyReceiver()
         registerDeviceCallback()
 
+        val track = try {
+            buildTrack()
+        } catch (_: Exception) {
+            null
+        }
+        val isPlaying = track != null && try {
+            track.play()
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (track == null || !isPlaying) {
+            // No usable output right now: stay silent and leave nothing registered behind
+            try {
+                track?.release()
+            } catch (_: Exception) {
+            }
+            releaseRegistrations()
+            return
+        }
+
+        val newSession = Session(track)
+        session = newSession
+        newSession.thread = Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            renderAudioLoop(newSession)
+        }, RENDER_THREAD_NAME).apply { start() }
+    }
+
+    private fun buildTrack(): AudioTrack {
         val minBufBytes = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -144,46 +213,56 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build()
 
-        val track = AudioTrack.Builder()
+        return AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
             .setBufferSizeInBytes(targetBytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
-
-        audioTrack = track
-        isRunning = true
-        track.play()
-
-        renderThread = Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            renderAudioLoop(track)
-        }, "BopAndBloomAudio").apply { start() }
     }
 
-    fun stop() {
-        if (!isRunning && audioTrack == null) return
-        isRunning = false
+    /** Ends the current session, and releases focus and listeners even when no session got as far as starting. */
+    private fun endSession() {
+        val ended = session
+        session = null
+        releaseRegistrations()
+        if (ended == null) return
 
+        ended.isActive = false
+        val thread = ended.thread
+        try {
+            // A playing track lets the thread see the flag within one buffer. A paused one may leave
+            // it inside a write that only release() ends, so that is not waited for.
+            if (ended.track.playState == AudioTrack.PLAYSTATE_PLAYING) thread?.join(STOP_JOIN_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        try {
+            ended.track.release()
+        } catch (_: Exception) {
+        }
+        try {
+            thread?.join(STOP_JOIN_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun releaseRegistrations() {
         unregisterNoisyReceiver()
         unregisterDeviceCallback()
         abandonAudioFocus()
+    }
 
-        try {
-            renderThread?.join(300)
-        } catch (_: InterruptedException) {
+    /** The render thread gave up because its track failed. Rebuild the audio if it is still wanted. */
+    private fun onRenderLoopFailed(failed: Session) {
+        if (session !== failed) return // stop() or a newer start() already dealt with it
+        endSession()
+        if (wantsAudio && autoRestarts < MAX_AUTO_RESTARTS) {
+            autoRestarts++
+            beginSession()
         }
-        renderThread = null
-
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.release()
-        } catch (_: IllegalStateException) {
-        } catch (_: Exception) {
-        }
-        audioTrack = null
     }
 
     fun playPentatonicAt(
@@ -204,31 +283,54 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
         synthCore.offerNote(freqHz, timbre, volume, durationSeconds)
     }
 
-    private fun renderAudioLoop(track: AudioTrack) {
+    private fun renderAudioLoop(current: Session) {
         val chunkFrames = framesPerBuffer.coerceIn(64, 1024)
         val mixBuffer = FloatArray(chunkFrames)
         val pcmBuffer = ShortArray(chunkFrames)
+        var trackFailed = false
 
-        while (isRunning) {
-            synthCore.render(mixBuffer, chunkFrames)
+        try {
+            while (current.isActive && !trackFailed) {
+                synthCore.render(mixBuffer, chunkFrames)
 
-            for (i in 0 until chunkFrames) {
-                val floatSample = mixBuffer[i]
-                val intSample = (floatSample * 32767f).toInt().coerceIn(-32767, 32767)
-                pcmBuffer[i] = intSample.toShort()
+                for (i in 0 until chunkFrames) {
+                    val floatSample = mixBuffer[i]
+                    val intSample = (floatSample * 32767f).toInt().coerceIn(-32767, 32767)
+                    pcmBuffer[i] = intSample.toShort()
+                }
+
+                var offset = 0
+                while (offset < chunkFrames && current.isActive) {
+                    val written = current.track.write(pcmBuffer, offset, chunkFrames - offset)
+                    when {
+                        written < 0 -> {
+                            trackFailed = true
+                            break
+                        }
+                        // Paused (focus lost) or no room yet: wait instead of spinning on a 0 result
+                        written == 0 -> Thread.sleep(NOT_ACCEPTING_POLL_MS)
+                        else -> offset += written
+                    }
+                }
             }
+        } catch (_: InterruptedException) {
+        } catch (_: Exception) {
+            trackFailed = true
+        }
 
-            val written = track.write(pcmBuffer, 0, chunkFrames)
-            if (written < 0) break
+        // Only a failure of the track itself is reported; stop() ending the session is expected
+        if (trackFailed && current.isActive) {
+            mainHandler.post { onRenderLoopFailed(current) }
         }
     }
 
     override fun onAudioFocusChange(focusChange: Int) {
+        val track = session?.track
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 synthCore.focusGain = 0f
                 try {
-                    audioTrack?.pause()
+                    track?.pause()
                 } catch (_: Exception) {
                 }
             }
@@ -239,9 +341,9 @@ class BabyAudioEngine(private val context: Context) : AudioManager.OnAudioFocusC
                 // Request audio thread to safely drain any pending notes accumulated while focus was lost/paused
                 synthCore.drainRequested = true
                 synthCore.focusGain = 1.0f
-                if (isRunning && audioTrack != null && audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                if (track != null && track.playState != AudioTrack.PLAYSTATE_PLAYING) {
                     try {
-                        audioTrack?.play()
+                        track.play()
                     } catch (_: Exception) {
                     }
                 }

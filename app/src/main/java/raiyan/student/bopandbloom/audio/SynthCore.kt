@@ -157,8 +157,7 @@ class SynthCore(val sampleRate: Int = 48000) {
         // 0. Safely drain pending note queue on the audio thread if requested (SPSC thread safety)
         if (drainRequested) {
             drainRequested = false
-            val dummy = SPSCEventRingBuffer.NoteEvent()
-            while (eventRingBuffer.poll(dummy)) {
+            while (eventRingBuffer.poll(reusableEvent)) {
                 // Drain queued notes accumulated while paused
             }
         }

@@ -9,7 +9,7 @@
 - **`audio/`**:
   - `SynthCore`: Pure Kotlin offline DSP engine handling 16-voice synthesis, attack/release envelopes, 8 ms voice-stealing fade-outs, sample-accurate beat clock, and `tanh` soft limiting (peak ceiling ≤ 0.78).
   - `IslamicAmbientLayer`: Optional calm "nasheed-style" background generated in code (soft vocal hum drone + gentle duff at 60 BPM; no instruments, lyrics, or recordings). Mixed inside `SynthCore`, fades in/out click-free, and ducks hard while words are spoken.
-  - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners.
+  - `BabyAudioEngine`: Native Android `AudioTrack` wrapper managing thread loop, audio focus loss/gain, and headphone unplug broadcast listeners. Each `start()` makes a fresh session (track plus render thread), the thread idles instead of spinning while the track is paused, and the audio restarts by itself if the track fails.
   - `SPSCEventRingBuffer`: Lock-free, Single-Producer Single-Consumer queue for UI-to-audio thread command passing.
 - **`speech/`**: `BabySpeechManager` providing child-paced speech: recorded letter clips when the app bundles them (`LetterClips`, `LetterClipPlayer`; file list in `LETTER_CLIPS.md`), otherwise Text-to-Speech with audio ducking, native-language voice selection (Bengali `bn-BD`, Arabic `ar-SA`; never read by the English voice), a parent-selectable Female (default, pitch 1.22) or Male speaking voice (`VoiceGenderMatcher`), and visual word pill fallbacks when a voice is missing. `UnicodeLetters` is the single Unicode normalization used for every script. For the Say It game, `VoiceInputController` listens with the phone's speech recognition service and `SpokenMatcher` / `SpokenForms` decide which letters or numbers were said.
 - **`engine/`**: `GameSimulation` pure Kotlin engine using abstractions (`NotePlayer`, `WordSpeaker`, `GameClock`), preallocated object pools (`TouchRipple`, `SplashParticle`, `Raindrop`, `Flower`, `ConstellationEdge`), 15 Hz pointer rate-limiting, session wind-down timer (`SessionPhase`), auto-rotating worlds, and the once-per-world first-run baby tutorial (`TutorialStage`).
@@ -94,7 +94,7 @@ The first time each world opens, a pulsing halo and a gently tapping hand point 
    - Unplug headphones while playing. Verify volume ducks gently via route gain without overwriting the parent's customized master volume setting.
 
 7. **Phone Call Interruption**:
-   - Receive an incoming phone call while app is playing. Verify audio focus loss pauses audio rendering immediately, and regaining focus resumes playback cleanly.
+   - Receive an incoming phone call while app is playing. Verify audio focus loss pauses audio rendering immediately, regaining focus resumes playback cleanly, and the phone does not warm up or drain faster while the call lasts (the audio thread must idle).
 
 8. **Native Bengali & Arabic Voices**:
    - Open Bengali Alphabet and Arabic Alphabet and pop bubbles. Verify letters are spoken by a native voice (Arabic by letter name: alif, baa, taa…). If Parent Controls shows "Install voice data", install it and re-test.

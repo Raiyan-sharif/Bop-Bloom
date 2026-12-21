@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class BabySpeechManager(
     context: Context,
-    private var audioEngine: BabyAudioEngine? = null,
+    @Volatile private var audioEngine: BabyAudioEngine? = null,
     /** Where recorded letter clips are read from; the app's own assets unless a test supplies others. */
     clipAssets: AssetManager = context.applicationContext.assets
 ) {
@@ -34,6 +34,42 @@ class BabySpeechManager(
         private const val MAX_UTTERANCE_MS = 8000L
     }
 
+    /**
+     * What the phone's speech service calls back into. The service keeps its binder to these for a
+     * while after [shutdown], and Android's TextToSpeech keeps them too, so they must not hold the
+     * manager (and through it the audio engine): [shutdown] clears [owner] to let go of it.
+     */
+    private class TtsCallbacks(owner: BabySpeechManager) : UtteranceProgressListener(), TextToSpeech.OnInitListener {
+        @Volatile
+        private var owner: BabySpeechManager? = owner
+
+        fun release() {
+            owner = null
+        }
+
+        override fun onInit(status: Int) {
+            owner?.onTtsInit(status)
+        }
+
+        override fun onStart(utteranceId: String?) {
+            owner?.onUtteranceStarted()
+        }
+
+        override fun onDone(utteranceId: String?) {
+            owner?.onUtteranceEnded(utteranceId)
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun onError(utteranceId: String?) {
+            owner?.onUtteranceEnded(utteranceId)
+        }
+
+        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+            owner?.onUtteranceStopped(utteranceId)
+        }
+    }
+
+    private val ttsCallbacks = TtsCallbacks(this)
     private var tts: TextToSpeech? = null
     private var appliedLocale: Locale? = null
     private var appliedGender: VoiceGender? = null
@@ -71,27 +107,30 @@ class BabySpeechManager(
     var voiceGender: VoiceGender = VoiceGender.FEMALE
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val defaultTargetTags = listOf("bn-BD", "bn-IN", "en-US")
-                val locale = resolveLocale(defaultTargetTags) ?: Locale.US
-                val result = tts?.setLanguage(locale)
-                if (isUsable(result)) {
-                    val gender = voiceGender
-                    appliedLocale = locale
-                    appliedGender = gender
-                    tts?.let { applyVoiceAndPitch(it, locale, gender) }
-                    tts?.setSpeechRate(
-                        if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
-                    )
-                    setupUtteranceListener()
-                    isReady = true
-                } else {
-                    isReady = false
-                }
-            } else {
-                isReady = false
-            }
+        tts = TextToSpeech(context.applicationContext, ttsCallbacks)
+    }
+
+    /** The voice engine finished connecting (or failed to). Called on the main thread. */
+    private fun onTtsInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) {
+            isReady = false
+            return
+        }
+        val defaultTargetTags = listOf("bn-BD", "bn-IN", "en-US")
+        val locale = resolveLocale(defaultTargetTags) ?: Locale.US
+        val result = tts?.setLanguage(locale)
+        if (isUsable(result)) {
+            val gender = voiceGender
+            appliedLocale = locale
+            appliedGender = gender
+            tts?.let { applyVoiceAndPitch(it, locale, gender) }
+            tts?.setSpeechRate(
+                if (locale.language == Locale.ENGLISH.language) DEFAULT_SPEECH_RATE else NATIVE_LETTER_SPEECH_RATE
+            )
+            tts?.setOnUtteranceProgressListener(ttsCallbacks)
+            isReady = true
+        } else {
+            isReady = false
         }
     }
 
@@ -104,27 +143,18 @@ class BabySpeechManager(
             code == TextToSpeech.LANG_COUNTRY_AVAILABLE ||
             code == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
 
-    private fun setupUtteranceListener() {
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                audioEngine?.isDuckedBySpeech = true
-            }
+    // The three below run on the voice engine's callback thread
+    private fun onUtteranceStarted() {
+        audioEngine?.isDuckedBySpeech = true
+    }
 
-            override fun onDone(utteranceId: String?) {
-                audioEngine?.isDuckedBySpeech = false
-                speakingUtterance.compareAndSet(utteranceId, null)
-            }
+    private fun onUtteranceEnded(utteranceId: String?) {
+        audioEngine?.isDuckedBySpeech = false
+        speakingUtterance.compareAndSet(utteranceId, null)
+    }
 
-            @Suppress("DEPRECATION")
-            override fun onError(utteranceId: String?) {
-                audioEngine?.isDuckedBySpeech = false
-                speakingUtterance.compareAndSet(utteranceId, null)
-            }
-
-            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                speakingUtterance.compareAndSet(utteranceId, null)
-            }
-        })
+    private fun onUtteranceStopped(utteranceId: String?) {
+        speakingUtterance.compareAndSet(utteranceId, null)
     }
 
     /** First installed locale from [tags] (best first), or null when no voice data is installed. */
@@ -234,6 +264,8 @@ class BabySpeechManager(
     }
 
     fun shutdown() {
+        // Before anything else: the speech service may keep its callbacks for a while yet
+        ttsCallbacks.release()
         clipPlayer.release()
         speakingUtterance.set(null)
         if (!isReady && tts == null) return
